@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Building, Copy, LockKeyhole, Mail, ServerCog, Stethoscope } from 'lucide-react'
 
 import { api, errorText } from './api'
+import LoginDiagnostics from './LoginDiagnostics'
 import kurchatovLogo from './assets/kurchatov-logo.png'
 import type { LoginResult, Settings } from './types'
 
@@ -44,6 +45,7 @@ export default function Login({ initial, initialError, onLoggedIn, add }: Props)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(initialError)
+  const [diagOpen, setDiagOpen] = useState(false)
   const [diag, setDiag] = useState<string | null>(null)
   const [diagBusy, setDiagBusy] = useState(false)
 
@@ -245,7 +247,11 @@ export default function Login({ initial, initialError, onLoggedIn, add }: Props)
         {add && <button type="button" className="text-button" onClick={add.onCancel}>Отмена</button>}
         <p className="login-note">Соединение защищено TLS. Пароль не передаётся никуда, кроме почтового сервера.</p>
         <p className="login-version">Atom Workspace{version ? ` ${version}` : ''} · НИЦ «Курчатовский институт»</p>
+        <button type="button" className="login-diag-link" onClick={() => setDiagOpen(true)}>
+          Диагностика подключения
+        </button>
       </form>
+      {diagOpen && <LoginDiagnostics host={host} port={port} onClose={() => setDiagOpen(false)} />}
     </div>
   )
 }

@@ -79,6 +79,10 @@ strip = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+# Тестовые сертификаты генерируются во время теста: macOS не принимает сертификаты
+# с большим сроком действия, а вшитые статичные рано или поздно истекли бы.
+rcgen = "0.13"
+time = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

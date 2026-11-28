@@ -1862,3 +1862,12 @@ button, .module, .message-row, .filter-chip, .text-button, .icon-button,
    компьютера, чтобы проверить вложение до отправки. Крестик рядом убирает файл. */
 .file-chip-name { border: 0; background: transparent; color: inherit; font: inherit; padding: 0; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
 .file-chip-name:hover { color: var(--blue); text-decoration-style: solid; }
+
+/* Диагностика на экране входа: маленькая ссылка внизу и окно проверки до входа. */
+.login-diag-link { margin-top: 6px; border: 0; background: transparent; color: var(--muted); font-size: 11px; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
+.login-diag-link:hover { color: var(--blue); }
+.login-diag-modal { width: min(560px, 100%); }
+.login-diag-fields { display: grid; grid-template-columns: 1fr 1fr 90px auto; gap: 10px; align-items: end; margin: 10px 0 4px; }
+.login-diag-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
+.login-diag-fields input, .login-diag-fields select { height: 32px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: inherit; padding: 0 8px; font-size: 13px; }
+@media (max-width: 560px) { .login-diag-fields { grid-template-columns: 1fr 1fr; } }

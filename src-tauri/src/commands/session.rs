@@ -35,6 +35,13 @@ pub async fn exchange_diagnose(url: String, address: String, username: String, p
         .unwrap_or_else(|_| "Диагностика не уложилась в 3 минуты".into()))
 }
 
+/// Проверка сервера до входа: DNS, TCP, TLS (системные+вшитые корни и только вшитые),
+/// приветствие и отпечаток сертификата. Пароль не нужен — работает на экране входа.
+#[tauri::command]
+pub async fn login_probe(host: String, port: u16, mode: String) -> Result<String> {
+    crate::login_probe::probe(&host, port, &mode).await
+}
+
 /// Серверы почты по адресу (вход «адрес + пароль»).
 #[tauri::command]
 pub async fn discover_servers(email: String) -> Result<crate::discover::Discovered> {
@@ -291,7 +298,7 @@ pub async fn diagnostics(state: State<'_, AppState>, folder: Option<String>) -> 
         ctx.creds.host,
         ctx.creds.port,
         ctx.creds.username,
-        if crate::tls::has_extra_roots() { "есть (certs/extra-ca.pem)" } else { "нет — доверяем только системному хранилищу" }
+        crate::tls::roots_info()
     );
     // Отдельное соединение: диагностика не должна повлиять на рабочую сессию.
     let creds = ctx.creds.clone();
