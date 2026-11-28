@@ -193,6 +193,12 @@ jobs:
         timeout-minutes: 20
         working-directory: src-tauri
         run: cargo test --lib
+      - name: TLS по вшитым корням (macOS, живой сервер)
+        timeout-minutes: 10
+        working-directory: src-tauri
+        # Локальный TLS-тест на macOS не поднимает сервер (ECDSA-ключ не импортируется),
+        # поэтому путь macOS проверяем живьём: сервер с сертификатом УЦ Минцифры.
+        run: cargo test --lib tls::tests::extra_roots_alone_trust_russian_ca_site -- --ignored
       # Подпись Developer ID и нотаризация Apple — если в секретах среды есть сертификат
       # (APPLE_CERTIFICATE — .p12 в base64, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
       # APPLE_ID, APPLE_PASSWORD — пароль приложения, APPLE_TEAM_ID); иначе подпись ad-hoc.

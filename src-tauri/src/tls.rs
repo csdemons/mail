@@ -192,9 +192,10 @@ mod tests {
         \n\
         -----BEGIN CERTIFICATE-----\nREVG\n-----END CERTIFICATE-----\n";
 
-    // На Windows schannel принимает identity только с RSA-ключом, а rcgen без ring-RSA
-    // генерирует ECDSA; там тест пропускается. macOS и Linux (то, что важно) — проверяются.
-    #[cfg(not(windows))]
+    // Локальный сервер проверяется только на Linux: на Windows schannel принимает identity
+    // только с RSA-ключом, на macOS Identity::from_pkcs8 не принимает ECDSA-ключ rcgen.
+    // macOS проверяется живым тестом с сервером УЦ Минцифры (запускается в CI отдельно).
+    #[cfg(target_os = "linux")]
     /// Тестовый УЦ и сертификат localhost, выпущенные во время теста на 30 дней.
     /// Статичные сертификаты не годятся: macOS отвергает слишком долгий срок действия
     /// («The validity period in the certificate exceeds the maximum allowed»), а короткие
@@ -228,7 +229,7 @@ mod tests {
 
     /// Локальный TLS-сервер с тестовым сертификатом на localhost: проверяет настоящую
     /// рукопожатую проверку цепочки, без сети и без внешних серверов.
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     fn start_test_server(server_pem: &str, key_pem: &str) -> (std::net::SocketAddr, std::thread::JoinHandle<()>) {
         let identity = native_tls::Identity::from_pkcs8(server_pem.as_bytes(), key_pem.as_bytes()).expect("identity");
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -293,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     fn trusts_local_server_with_added_root() {
         // Тест без сети: локальный TLS-сервер с сертификатом от тестового УЦ.
         // Так проверяется, что add_root_certificate действительно даёт доверие,
@@ -318,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     fn rejects_local_server_without_root() {
         // Тот же сервер без добавленного корня: проверка цепочки обязана отказать.
         let (_ca_pem, server_pem, key_pem) = test_certs();
