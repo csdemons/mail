@@ -45,8 +45,10 @@ jobs:
           done
           exit 1
       - name: Python-зависимости тестов
+        # Ставим в системный Python: мок-серверы запускаются через sudo, и пакеты
+        # пользователя им не видны (первый прогон упал именно на этом).
         # selenium — для e2e.py; aiosmtpd — мок SMTP; radicale — тестовый CalDAV/CardDAV.
-        run: python3 -m pip install --break-system-packages selenium aiosmtpd radicale
+        run: sudo python3 -m pip install --break-system-packages selenium aiosmtpd radicale
       - name: tauri-driver
         run: |
           command -v tauri-driver >/dev/null || cargo install tauri-driver --locked
