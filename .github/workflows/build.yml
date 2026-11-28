@@ -51,6 +51,10 @@ jobs:
       - name: Размер исходников (≤ 800 строк TS, ≤ 1500 Rust; большие файлы не растут)
         run: node frontend/scripts/check-file-size.mjs
       - run: npm --prefix frontend run typecheck
+      - name: Тесты фронтенда (логика без браузера, как в релизе)
+        # Эти же наборы ловят регрессии вида «в CHANGELOG есть, в сборке нет»:
+        # цикл фоновой проверки, отметки прочтения, автоувеличение поля, вставка, инлайн-картинки.
+        run: npm --prefix frontend test
       - run: npm --prefix frontend run build
       - name: Known vulnerabilities in Rust dependencies (RustSec)
         timeout-minutes: 15

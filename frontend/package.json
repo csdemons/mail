@@ -13,7 +13,8 @@
     "test:autogrow": "node --test scripts/test-auto-grow.mjs",
     "test:paste": "node --test scripts/test-paste-clipboard.mjs",
     "test:inline": "node --test scripts/test-inline-images.mjs",
-    "build:legacy": "node scripts/pdfjs-assets.mjs && tsc -b && vite build --mode legacy"
+    "build:legacy": "node scripts/pdfjs-assets.mjs && tsc -b && vite build --mode legacy",
+    "test": "npm run test:poll && npm run test:talk && npm run test:autogrow && npm run test:paste && npm run test:inline"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",
