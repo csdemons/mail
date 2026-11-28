@@ -93,6 +93,7 @@ export const api = {
   desktopPrefsGet: () => invoke<DesktopPrefs>('desktop_prefs_get'),
   desktopPrefsSet: (prefs: DesktopPrefs) => invoke<void>('desktop_prefs_set', { prefs }),
   setUnread: (count: number) => invoke<void>('set_unread', { count }),
+  loginProbe: (host: string, port: number, mode: string) => invoke<string>('login_probe', { host, port, mode }),
   exchangeDiagnose: (p: { url: string; address: string; username: string; password: string }) => invoke<string>('exchange_diagnose', p),
   discoverServers: (email: string) => invoke<{ imapHost: string; imapPort: number; smtpHost: string; smtpPort: number; username: string; source: string; note: string | null }>('discover_servers', { email }),
   attachData: (name: string, data: string) => invoke<PickedFile>('attach_data', { name, data }),

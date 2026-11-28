@@ -173,6 +173,7 @@
     "allow-categories-get",
     "allow-discover-servers",
     "allow-exchange-diagnose",
+    "allow-login-probe",
     "allow-attach-data",
     "allow-talk-file-preview",
     "allow-unified-folder",

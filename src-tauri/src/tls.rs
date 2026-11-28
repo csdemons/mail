@@ -121,13 +121,27 @@ pub fn roots_info() -> String {
 }
 
 fn native_roots() -> Result<Vec<native_tls::Certificate>> {
-    all_der()
+    certs_from(&all_der())
+}
+
+/// Сертификаты только вшитых корней — для диагностики «подписан ли сервер нашим УЦ».
+fn bundled_roots() -> Result<Vec<native_tls::Certificate>> {
+    certs_from(bundled_der())
+}
+
+fn certs_from(ders: &[Vec<u8>]) -> Result<Vec<native_tls::Certificate>> {
+    ders
         .iter()
         .map(|der| {
             native_tls::Certificate::from_der(der)
                 .map_err(|e| AppError::Tls(format!("Дополнительный корневой сертификат не читается: {e}")))
         })
         .collect()
+}
+
+/// Соединение, доверяющее ТОЛЬКО вшитым корням: системные отключены. Только диагностика.
+pub fn connector_bundled_only() -> Result<native_tls::TlsConnector> {
+    build_connector(bundled_roots()?, true)
 }
 
 /// TLS-соединение для IMAP, EWS и проверки серверов: системные корни плюс дополнительные, TLS 1.2+.
@@ -178,18 +192,46 @@ mod tests {
         \n\
         -----BEGIN CERTIFICATE-----\nREVG\n-----END CERTIFICATE-----\n";
 
-    const TEST_CA: &[u8] = include_bytes!("../certs/test/ca.pem");
-    const TEST_SERVER: &[u8] = include_bytes!("../certs/test/server.pem");
-    const TEST_KEY: &[u8] = include_bytes!("../certs/test/server-key.pem");
+    // На Windows schannel принимает identity только с RSA-ключом, а rcgen без ring-RSA
+    // генерирует ECDSA; там тест пропускается. macOS и Linux (то, что важно) — проверяются.
+    #[cfg(not(windows))]
+    /// Тестовый УЦ и сертификат localhost, выпущенные во время теста на 30 дней.
+    /// Статичные сертификаты не годятся: macOS отвергает слишком долгий срок действия
+    /// («The validity period in the certificate exceeds the maximum allowed»), а короткие
+    /// статичные истекли бы и уронили тест через год.
+    fn test_certs() -> (String, String, String) {
+        use rcgen::{BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair, KeyUsagePurpose, SanType};
+        let now = time::OffsetDateTime::now_utc();
+        let mut ca = CertificateParams::new(Vec::new()).expect("ca params");
+        ca.distinguished_name.push(DnType::CommonName, "Atom Workspace Test CA");
+        ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        ca.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+        ca.not_before = now - time::Duration::days(1);
+        ca.not_after = now + time::Duration::days(30);
+        let ca_key = KeyPair::generate().expect("ca key");
+        let ca_cert = ca.self_signed(&ca_key).expect("ca cert");
 
-    fn test_ca_der() -> Vec<Vec<u8>> {
-        parse_pem(std::str::from_utf8(TEST_CA).expect("utf8"))
+        let mut server = CertificateParams::new(vec!["localhost".to_string()]).expect("srv params");
+        server.distinguished_name.push(DnType::CommonName, "localhost");
+        server.subject_alt_names = vec![
+            SanType::DnsName("localhost".try_into().expect("dns")),
+            SanType::IpAddress(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
+        ];
+        server.key_usages = vec![KeyUsagePurpose::DigitalSignature, KeyUsagePurpose::KeyEncipherment];
+        server.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+        server.not_before = now - time::Duration::days(1);
+        server.not_after = now + time::Duration::days(30);
+        let server_key = KeyPair::generate().expect("srv key");
+        let server_cert = server.signed_by(&server_key, &ca_cert, &ca_key).expect("srv cert");
+        (ca_cert.pem(), server_cert.pem(), server_key.serialize_pem())
     }
 
     /// Локальный TLS-сервер с тестовым сертификатом на localhost: проверяет настоящую
     /// рукопожатую проверку цепочки, без сети и без внешних серверов.
+    #[cfg(not(windows))]
     fn start_test_server() -> (std::net::SocketAddr, std::thread::JoinHandle<()>) {
-        let identity = native_tls::Identity::from_pkcs8(TEST_SERVER, TEST_KEY).expect("identity");
+        let (_ca_pem, server_pem, key_pem) = test_certs();
+        let identity = native_tls::Identity::from_pkcs8(server_pem.as_bytes(), key_pem.as_bytes()).expect("identity");
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let addr = listener.local_addr().expect("addr");
         let acceptor = native_tls::TlsAcceptor::new(identity).expect("acceptor");
@@ -244,19 +286,21 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rrcki-ca-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("tmp");
         let file = dir.join("extra-ca.pem");
-        std::fs::write(&file, TEST_CA).expect("write");
+        std::fs::write(&file, TWO).expect("write");
         let loaded = der_from_paths(std::slice::from_ref(&file));
-        assert_eq!(loaded.len(), 1, "корень из файла администратора не прочитан");
+        assert_eq!(loaded.len(), 2, "корни из файла администратора не прочитаны");
         assert!(der_from_paths(&[dir.join("нет-такого.pem")]).is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn trusts_local_server_with_added_root() {
         // Тест без сети: локальный TLS-сервер с сертификатом от тестового УЦ.
         // Так проверяется, что add_root_certificate действительно даёт доверие,
         // а не только что вызов не падает.
-        let ca = test_ca_der();
+        let (ca_pem, _server, _key) = test_certs();
+        let ca = parse_pem(&ca_pem);
         for disable_builtin in [false, true] {
             let (addr, handle) = start_test_server();
             let stream = std::net::TcpStream::connect(addr).expect("tcp");
@@ -274,6 +318,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn rejects_local_server_without_root() {
         // Тот же сервер без добавленного корня: проверка цепочки обязана отказать.
         let (addr, handle) = start_test_server();

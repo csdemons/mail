@@ -172,6 +172,7 @@ show_main_window
 categories_get          msg
 discover_servers
 exchange_diagnose
+login_probe
 attach_data             msg
 talk_file_preview
 unified_folder

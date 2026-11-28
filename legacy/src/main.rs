@@ -19,6 +19,8 @@ mod html;
 mod policy;
 #[path = "../../src-tauri/src/tls.rs"]
 mod tls;
+#[path = "../../src-tauri/src/login_probe.rs"]
+mod login_probe;
 #[path = "../../src-tauri/src/imap/mod.rs"]
 mod imap;
 #[path = "../../src-tauri/src/nextcloud/mod.rs"]
