@@ -229,8 +229,7 @@ mod tests {
     /// Локальный TLS-сервер с тестовым сертификатом на localhost: проверяет настоящую
     /// рукопожатую проверку цепочки, без сети и без внешних серверов.
     #[cfg(not(windows))]
-    fn start_test_server() -> (std::net::SocketAddr, std::thread::JoinHandle<()>) {
-        let (_ca_pem, server_pem, key_pem) = test_certs();
+    fn start_test_server(server_pem: &str, key_pem: &str) -> (std::net::SocketAddr, std::thread::JoinHandle<()>) {
         let identity = native_tls::Identity::from_pkcs8(server_pem.as_bytes(), key_pem.as_bytes()).expect("identity");
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let addr = listener.local_addr().expect("addr");
@@ -299,10 +298,11 @@ mod tests {
         // Тест без сети: локальный TLS-сервер с сертификатом от тестового УЦ.
         // Так проверяется, что add_root_certificate действительно даёт доверие,
         // а не только что вызов не падает.
-        let (ca_pem, _server, _key) = test_certs();
+        let (ca_pem, server_pem, key_pem) = test_certs();
         let ca = parse_pem(&ca_pem);
         for disable_builtin in [false, true] {
-            let (addr, handle) = start_test_server();
+            // Один и тот же УЦ на весь тест: сервер и клиент должны видеть одну пару.
+            let (addr, handle) = start_test_server(&server_pem, &key_pem);
             let stream = std::net::TcpStream::connect(addr).expect("tcp");
             stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
             let roots = ca
@@ -321,7 +321,8 @@ mod tests {
     #[cfg(not(windows))]
     fn rejects_local_server_without_root() {
         // Тот же сервер без добавленного корня: проверка цепочки обязана отказать.
-        let (addr, handle) = start_test_server();
+        let (_ca_pem, server_pem, key_pem) = test_certs();
+        let (addr, handle) = start_test_server(&server_pem, &key_pem);
         let stream = std::net::TcpStream::connect(addr).expect("tcp");
         stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
         let connector = native_tls::TlsConnector::builder().build().expect("connector");
