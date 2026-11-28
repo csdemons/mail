@@ -291,7 +291,7 @@ pub async fn diagnostics(state: State<'_, AppState>, folder: Option<String>) -> 
         ctx.creds.host,
         ctx.creds.port,
         ctx.creds.username,
-        if crate::tls::has_extra_roots() { "есть (certs/extra-ca.pem)" } else { "нет — доверяем только системному хранилищу" }
+        crate::tls::roots_info()
     );
     // Отдельное соединение: диагностика не должна повлиять на рабочую сессию.
     let creds = ctx.creds.clone();

@@ -1,10 +1,12 @@
 //! Доверие к сертификатам серверов: системное хранилище плюс корни, вшитые в программу
-//! (например, корневой и выпускающий сертификаты УЦ Минцифры).
+//! (УЦ Минцифры), плюс файл, который администратор может положить рядом с политикой.
 //!
 //! Корни добавляются только клиентам, которые ходят на серверы из настроек: IMAP, SMTP,
 //! CalDAV/CardDAV, EWS, SOGo, Nextcloud и автообнаружение. Проверка обновлений и загрузка
 //! картинок или ссылок из писем остаются на системном хранилище: вшитый УЦ не должен
 //! давать возможности подменить обновление программы или запрос к произвольному адресу.
+
+use std::path::PathBuf;
 
 use base64::Engine as _;
 
@@ -42,32 +44,102 @@ pub fn parse_pem(pem: &str) -> Vec<Vec<u8>> {
     out
 }
 
+/// Откуда администратор может добавить свой корневой сертификат без пересборки программы.
+/// Файл читается при запуске; после замены нужен перезапуск.
+fn external_paths() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if cfg!(windows) {
+        if let Some(dir) = std::env::var_os("ProgramData") {
+            out.push(PathBuf::from(dir).join("RRCKI Mail").join("extra-ca.pem"));
+        }
+    } else if cfg!(target_os = "macos") {
+        out.push(PathBuf::from("/Library/Application Support/ru.rrcki.mail/extra-ca.pem"));
+    } else {
+        out.push(PathBuf::from("/etc/rrcki-mail/extra-ca.pem"));
+    }
+    out
+}
+
+/// Корни из файлов администратора: нечитаемые и битые блоки пропускаются.
+fn der_from_paths(paths: &[PathBuf]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    for path in paths {
+        let Ok(text) = std::fs::read_to_string(path) else { continue };
+        let parsed = parse_pem(&text);
+        if parsed.is_empty() {
+            log::warn!("{}: корневые сертификаты не найдены", path.display());
+            continue;
+        }
+        log::info!("{}: добавлено корневых сертификатов {}", path.display(), parsed.len());
+        out.extend(parsed);
+    }
+    out
+}
+
 /// DER вшитых корней: разбираются один раз на процесс.
-fn extra_der() -> &'static [Vec<u8>] {
+fn bundled_der() -> &'static [Vec<u8>] {
     static DER: std::sync::OnceLock<Vec<Vec<u8>>> = std::sync::OnceLock::new();
     DER.get_or_init(|| parse_pem(EXTRA_CA))
 }
 
-/// Есть ли вшитые корни (для диагностики и подсказок в интерфейсе).
-pub fn has_extra_roots() -> bool {
-    !extra_der().is_empty()
+/// DER корней из файла администратора: тоже один раз на процесс (перезапуск — перечитать).
+fn external_der() -> &'static [Vec<u8>] {
+    static DER: std::sync::OnceLock<Vec<Vec<u8>>> = std::sync::OnceLock::new();
+    DER.get_or_init(|| der_from_paths(&external_paths()))
+}
+
+/// Все дополнительные корни: вшитые плюс файл администратора, без повторов.
+fn all_der() -> Vec<Vec<u8>> {
+    let mut out = bundled_der().to_vec();
+    for der in external_der() {
+        if !out.contains(der) {
+            out.push(der.clone());
+        }
+    }
+    out
+}
+
+/// Строка для диагностики: сколько корней вшито и добавлено из файла.
+pub fn roots_info() -> String {
+    let bundled = bundled_der().len();
+    let external = external_der().len();
+    let files: Vec<String> = external_paths()
+        .into_iter()
+        .filter(|p| p.exists())
+        .map(|p| p.display().to_string())
+        .collect();
+    let mut s = format!("вшитых {bundled}");
+    if external > 0 {
+        s.push_str(&format!("; из файла {external}"));
+    }
+    if let Some(path) = files.first() {
+        s.push_str(&format!(" ({path})"));
+    } else if external == 0 {
+        s.push_str(&format!("; файла {} нет", external_paths()[0].display()));
+    }
+    s
 }
 
 fn native_roots() -> Result<Vec<native_tls::Certificate>> {
-    extra_der()
+    all_der()
         .iter()
         .map(|der| {
             native_tls::Certificate::from_der(der)
-                .map_err(|e| AppError::Tls(format!("Вшитый корневой сертификат не читается: {e}")))
+                .map_err(|e| AppError::Tls(format!("Дополнительный корневой сертификат не читается: {e}")))
         })
         .collect()
 }
 
-/// TLS-соединение для IMAP, EWS и проверки серверов: системные корни плюс вшитые, TLS 1.2+.
+/// TLS-соединение для IMAP, EWS и проверки серверов: системные корни плюс дополнительные, TLS 1.2+.
 pub fn connector() -> Result<native_tls::TlsConnector> {
+    build_connector(native_roots()?, false)
+}
+
+fn build_connector(roots: Vec<native_tls::Certificate>, disable_builtin: bool) -> Result<native_tls::TlsConnector> {
     let mut builder = native_tls::TlsConnector::builder();
     builder.min_protocol_version(Some(native_tls::Protocol::Tlsv12));
-    for cert in native_roots()? {
+    builder.disable_built_in_roots(disable_builtin);
+    for cert in roots {
         builder.add_root_certificate(cert);
     }
     builder.build().map_err(|e| AppError::Tls(e.to_string()))
@@ -76,9 +148,9 @@ pub fn connector() -> Result<native_tls::TlsConnector> {
 /// HTTP-клиент для серверов из настроек (DAV, Nextcloud, SOGo, автообнаружение).
 pub fn client_builder() -> Result<reqwest::ClientBuilder> {
     let mut builder = reqwest::Client::builder();
-    for der in extra_der() {
-        let cert = reqwest::Certificate::from_der(der)
-            .map_err(|e| AppError::Other(format!("Вшитый корневой сертификат не читается: {e}")))?;
+    for der in all_der() {
+        let cert = reqwest::Certificate::from_der(&der)
+            .map_err(|e| AppError::Other(format!("Дополнительный корневой сертификат не читается: {e}")))?;
         builder = builder.add_root_certificate(cert);
     }
     Ok(builder)
@@ -87,9 +159,9 @@ pub fn client_builder() -> Result<reqwest::ClientBuilder> {
 /// Параметры TLS для SMTP: тот же набор корней, что и у остальных серверных клиентов.
 pub fn smtp_tls(host: &str) -> Result<lettre::transport::smtp::client::TlsParameters> {
     let mut builder = lettre::transport::smtp::client::TlsParameters::builder(host.to_string());
-    for der in extra_der() {
-        let cert = lettre::transport::smtp::client::Certificate::from_der(der.clone())
-            .map_err(|e| AppError::Other(format!("Вшитый корневой сертификат не читается: {e}")))?;
+    for der in all_der() {
+        let cert = lettre::transport::smtp::client::Certificate::from_der(der)
+            .map_err(|e| AppError::Other(format!("Дополнительный корневой сертификат не читается: {e}")))?;
         builder = builder.add_root_certificate(cert);
     }
     builder.build().map_err(|e| AppError::Tls(e.to_string()))
@@ -98,12 +170,36 @@ pub fn smtp_tls(host: &str) -> Result<lettre::transport::smtp::client::TlsParame
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     const ONE: &str = "-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n";
     const TWO: &str = "# комментарий\n\
         -----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n\
         \n\
         -----BEGIN CERTIFICATE-----\nREVG\n-----END CERTIFICATE-----\n";
+
+    const TEST_CA: &[u8] = include_bytes!("../certs/test/ca.pem");
+    const TEST_SERVER: &[u8] = include_bytes!("../certs/test/server.pem");
+    const TEST_KEY: &[u8] = include_bytes!("../certs/test/server-key.pem");
+
+    fn test_ca_der() -> Vec<Vec<u8>> {
+        parse_pem(std::str::from_utf8(TEST_CA).expect("utf8"))
+    }
+
+    /// Локальный TLS-сервер с тестовым сертификатом на localhost: проверяет настоящую
+    /// рукопожатую проверку цепочки, без сети и без внешних серверов.
+    fn start_test_server() -> (std::net::SocketAddr, std::thread::JoinHandle<()>) {
+        let identity = native_tls::Identity::from_pkcs8(TEST_SERVER, TEST_KEY).expect("identity");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let acceptor = native_tls::TlsAcceptor::new(identity).expect("acceptor");
+        let handle = std::thread::spawn(move || {
+            if let Ok((socket, _)) = listener.accept() {
+                let _ = acceptor.accept(socket);
+            }
+        });
+        (addr, handle)
+    }
 
     #[test]
     fn empty_file_means_system_roots_only() {
@@ -134,14 +230,58 @@ mod tests {
 
     #[test]
     fn bundled_roots_are_valid_certificates() {
-        // Вшитые сертификаты должны читаться как X.509 на всех платформах: испорченный
-        // PEM ловится здесь, а не у пользователя при подключении к серверу.
-        let roots = extra_der();
-        assert!(!roots.is_empty(), "certs/extra-ca.pem пуст — сертификаты УЦ не вшиты");
-        for der in roots {
-            native_tls::Certificate::from_der(der)
-                .expect("сертификат в certs/extra-ca.pem не читается как X.509");
+        // Дополнительные сертификаты должны читаться как X.509 на всех платформах:
+        // испорченный PEM ловится здесь, а не у пользователя при подключении к серверу.
+        assert!(!bundled_der().is_empty(), "certs/extra-ca.pem пуст — сертификаты УЦ не вшиты");
+        for der in all_der() {
+            native_tls::Certificate::from_der(&der).expect("корневой сертификат не читается как X.509");
         }
+        assert!(roots_info().contains("вшитых"));
+    }
+
+    #[test]
+    fn external_file_roots_are_read() {
+        let dir = std::env::temp_dir().join(format!("rrcki-ca-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("tmp");
+        let file = dir.join("extra-ca.pem");
+        std::fs::write(&file, TEST_CA).expect("write");
+        let loaded = der_from_paths(std::slice::from_ref(&file));
+        assert_eq!(loaded.len(), 1, "корень из файла администратора не прочитан");
+        assert!(der_from_paths(&[dir.join("нет-такого.pem")]).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn trusts_local_server_with_added_root() {
+        // Тест без сети: локальный TLS-сервер с сертификатом от тестового УЦ.
+        // Так проверяется, что add_root_certificate действительно даёт доверие,
+        // а не только что вызов не падает.
+        let ca = test_ca_der();
+        for disable_builtin in [false, true] {
+            let (addr, handle) = start_test_server();
+            let stream = std::net::TcpStream::connect(addr).expect("tcp");
+            stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
+            let roots = ca
+                .iter()
+                .map(|der| native_tls::Certificate::from_der(der).expect("ca"))
+                .collect();
+            let connector = build_connector(roots, disable_builtin).expect("connector");
+            connector
+                .connect("localhost", stream)
+                .expect("TLS по добавленному корню должен пройти");
+            handle.join().expect("server");
+        }
+    }
+
+    #[test]
+    fn rejects_local_server_without_root() {
+        // Тот же сервер без добавленного корня: проверка цепочки обязана отказать.
+        let (addr, handle) = start_test_server();
+        let stream = std::net::TcpStream::connect(addr).expect("tcp");
+        stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
+        let connector = native_tls::TlsConnector::builder().build().expect("connector");
+        assert!(connector.connect("localhost", stream).is_err(), "неизвестный корень не должен доверяться");
+        handle.join().expect("server");
     }
 
     #[test]
@@ -152,13 +292,13 @@ mod tests {
         // выпущен УЦ Минцифры — значит успех соединения доказывает работу вшитых корней.
         let mut builder = native_tls::TlsConnector::builder();
         builder.disable_built_in_roots(true);
-        for der in extra_der() {
+        for der in bundled_der() {
             builder.add_root_certificate(native_tls::Certificate::from_der(der).expect("X.509"));
         }
         let connector = builder.build().expect("connector");
         let host = "zakupki.gov.ru";
         let tcp = std::net::TcpStream::connect((host, 443)).expect("TCP");
-        tcp.set_read_timeout(Some(std::time::Duration::from_secs(20))).ok();
+        tcp.set_read_timeout(Some(Duration::from_secs(20))).ok();
         connector.connect(host, tcp).expect("TLS по вшитым корням");
     }
 }
