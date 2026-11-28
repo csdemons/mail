@@ -43,6 +43,7 @@ import { useFolders } from './useFolders'
 import { useNewMailPolling } from './useNewMailPolling'
 import { rowMenuItems as rowMenuFor } from './mailRowMenu'
 import { useSavedViews } from './useSavedViews'
+import { useE2eInlineCompose } from './useE2eFlags'
 import { createReading } from './appReading'
 import { createListOps } from './appListOps'
 import { createActions } from './appActions'
@@ -147,8 +148,7 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
   const [chatUnread, setChatUnread] = useState(0)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [composeMin, setComposeMin] = useState(false)
-  // Только E2E: письмо в модальном окне, как до 0.48.0 (тесты не переключают окна).
-  const [inlineCompose, setInlineCompose] = useState(false)
+  const inlineCompose = useE2eInlineCompose()
   // Подписи: для новых писем и для ответов/пересылки — свои (Настройки → Подписи).
   const [sigs, setSigs] = useState<SignatureSet | null>(null)
   const signature = signatureById(sigs?.items ?? [], sigs?.newId)?.text ?? ''
@@ -200,11 +200,6 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
 
   useEffect(() => {
     api.ncStatus().then(setNcStatus).catch(() => undefined)
-  }, [])
-
-  // Только E2E: письмо открывается модальным окном, чтобы тесты работали в одном окне.
-  useEffect(() => {
-    api.e2eInlineCompose().then(setInlineCompose).catch(() => undefined)
   }, [])
 
   // Уведомления исчезают сами, чтобы не закрывать поле ввода.
