@@ -196,8 +196,9 @@ try:
     d.execute_script("document.querySelector('.folder-list').scrollTop = 0; document.documentElement.style.zoom = ''; document.documentElement.style.setProperty('--css-zoom', '1')")
     d.set_window_size(1400, 900); time.sleep(1)
     ok('long folder and message lists scroll inside their columns; nothing is cut off in a low window')
-    cut = d.execute_script("return [...document.querySelectorAll('.module-rail .module span')].filter((s) => s.scrollWidth > s.clientWidth + 1).map((s) => s.textContent)")
-    assert not cut, f'rail labels cut off: {cut}'
+    # Рейл — только значки: у каждой кнопки должно быть доступное имя (title).
+    titles = d.execute_script("return [...document.querySelectorAll('.module-rail .module')].map((b) => b.getAttribute('title') || '')")
+    assert titles and all(titles), f'rail buttons without accessible name: {titles}'
     # Главное окно не уходит на чужие страницы (ссылка мимо обработчиков, data:, перенаправление).
     for target in ['https://phish.example/login', 'data:text/html,<h1>phish</h1>', 'file:///etc/passwd']:
         d.execute_script("location.href = arguments[0]", target); time.sleep(1.5)
@@ -320,7 +321,7 @@ try:
         return str(make_header(decode_header(email.message_from_bytes(raw)['Subject']))), raw
 
     # 8. контакты (CardDAV)
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Контакты']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Контакты']").click()
     W(d, 30).until(lambda d: len(d.find_elements(By.CSS_SELECTOR, '.contact-row')) == 3)
     names = [r.find_element(By.CSS_SELECTOR, '.sender-name').get_attribute('textContent') for r in d.find_elements(By.CSS_SELECTOR, '.contact-row')]
     assert names == ['Дежурная смена NOC', 'Иванов Иван Иванович', 'Петрова Анна'], names; ok(f'contacts {names}')
@@ -376,7 +377,7 @@ try:
     assert int(data[0]) >= 1, data; ok(f'copy saved to Sent ({int(data[0])})')
 
     # 10. ответ: In-Reply-To + подсказка адреса из контактов
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Почта']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Почта']").click()
     # «Отправленные»: в списке — кому письмо, а не от кого.
     W(d, 20).until(lambda d: [f for f in d.find_elements(By.CSS_SELECTOR, 'button.folder-item') if 'Отправленные' in f.get_attribute('textContent')])
     [f for f in d.find_elements(By.CSS_SELECTOR, 'button.folder-item') if 'Отправленные' in f.get_attribute('textContent')][0].click()
@@ -435,7 +436,7 @@ try:
     ok('reply has In-Reply-To, References and Cc')
 
     # 11. календарь (CalDAV)
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Календарь']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Календарь']").click()
     W(d, 30).until(lambda d: len(d.find_elements(By.CSS_SELECTOR, '.event-block')) >= 3)
     blocks = [b.get_attribute('textContent') for b in d.find_elements(By.CSS_SELECTOR, '.event-block')]
     chips = [b.get_attribute('textContent') for b in d.find_elements(By.CSS_SELECTOR, '.event-chip')]
@@ -498,7 +499,7 @@ try:
     d.save_screenshot(f'{OUT}/09-calendar-edit.png')
 
     # 14. контакты: создание, изменение, удаление
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Контакты']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Контакты']").click()
     W(d, 30).until(lambda d: len(d.find_elements(By.CSS_SELECTOR, '.contact-row')) == 3)
     d.find_element(By.CSS_SELECTOR, 'button[aria-label="Новый контакт"]').click()
     wait(d, '.editor-modal')
@@ -524,7 +525,7 @@ try:
     ok('contact deleted')
 
     # 17. Nextcloud: подключение через Login Flow v2
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Задачи']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[starts-with(@title,'Задачи')]").click()
     card = wait(d, '.nc-connect.card')
     set_value(d, card.find_element(By.CSS_SELECTOR, 'input'), 'https://localhost:8443/')
     d.find_element(By.CSS_SELECTOR, '.nc-start').click()
@@ -877,7 +878,7 @@ try:
     ok('deck links: subtask cards shown under the main task with progress, "after" dependency with lock, related cards highlighted')
 
     # 19. Talk
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Чат']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Чат']").click()
     W(d, 20).until(lambda d: len(d.find_elements(By.CSS_SELECTOR, '.room-row')) == 2)
     W(d, 20).until(lambda d: len(d.find_elements(By.CSS_SELECTOR, '.talk-msg')) == 3)
     msgs = [m.get_attribute('textContent') for m in d.find_elements(By.CSS_SELECTOR, '.talk-msg')]
@@ -920,9 +921,9 @@ try:
     # Недописанное сообщение переживает уход в другой раздел.
     box = d.find_element(By.CSS_SELECTOR, '.talk-compose textarea')
     box.send_keys('Черновик в чате')
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Почта']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Почта']").click()
     W(d, 10).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.talk-compose'))
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Чат']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Чат']").click()
     W(d, 15).until(lambda d: d.find_elements(By.CSS_SELECTOR, '.talk-compose textarea') and d.find_element(By.CSS_SELECTOR, '.talk-compose textarea').get_attribute('value') == 'Черновик в чате')
     W(d, 20).until(lambda d: any('Срочно: проверьте почту' in m.get_attribute('textContent') for m in d.find_elements(By.CSS_SELECTOR, '.talk-msg')))
     clear(d.find_element(By.CSS_SELECTOR, '.talk-compose textarea'))
@@ -1311,16 +1312,16 @@ try:
 
     # Отправка восстановленного черновика очищает поле — и после возврата в раздел тоже.
     box = d.find_element(By.CSS_SELECTOR, '.talk-compose textarea'); box.send_keys('Отправлю после возврата')
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Почта']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Почта']").click()
     W(d, 10).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.talk-compose'))
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Чат']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Чат']").click()
     W(d, 15).until(lambda d: d.find_elements(By.CSS_SELECTOR, '.talk-compose textarea') and d.find_element(By.CSS_SELECTOR, '.talk-compose textarea').get_attribute('value') == 'Отправлю после возврата')
     d.find_element(By.CSS_SELECTOR, '.talk-compose textarea').send_keys(Keys.ENTER)
     W(d, 15).until(lambda d: nc_mock('GET', '/test/state')['messages']['abc123'][-1].get('raw', nc_mock('GET', '/test/state')['messages']['abc123'][-1]['message']) == 'Отправлю после возврата')
     W(d, 5).until(lambda d: d.find_element(By.CSS_SELECTOR, '.talk-compose textarea').get_attribute('value') == '')
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Почта']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Почта']").click()
     W(d, 10).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.talk-compose'))
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Чат']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Чат']").click()
     W(d, 15).until(lambda d: d.find_elements(By.CSS_SELECTOR, '.talk-compose textarea'))
     time.sleep(1)
     assert d.find_element(By.CSS_SELECTOR, '.talk-compose textarea').get_attribute('value') == '', 'sent draft must not come back'
@@ -1386,7 +1387,7 @@ try:
     cm = wait(d, '.compose-modal')
     W(d, 5).until(lambda d: 'ivanov@inst.test' in (cm.get_attribute('textContent') + ' '.join(i.get_attribute('value') or '' for i in cm.find_elements(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea'))))
     close_composer(d)
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Чат']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Чат']").click()
     author = W(d, 15).until(lambda d: [b for b in d.find_elements(By.CSS_SELECTOR, '.talk-msg button.talk-author') if 'Иванов Иван' in b.get_attribute('textContent')])[-1]
     d.execute_script("arguments[0].scrollIntoView({block: 'center'})", author); time.sleep(0.6); d.execute_script("arguments[0].click()", author)
     W(d, 5).until(lambda d: 'Чат с пользователем' in menu_items())
@@ -1484,7 +1485,7 @@ try:
     ok('chat conversation list: archive and restore, important and sensitive marks, call notifications on/off, note to self')
 
     # Входящий звонок: карточка в любом разделе, «Ответить» открывает звонок, «Отклонить» убирает этот звонок.
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Почта']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Почта']").click()
     call_file = os.path.join(os.environ['E2E_HOME'], 'saved', 'call-window.txt')
     if os.path.exists(call_file): os.remove(call_file)
     nc_mock('POST', '/test/set?call=abc123')
@@ -1502,7 +1503,7 @@ try:
     card = W(d, 30).until(lambda d: d.find_elements(By.CSS_SELECTOR, '.incoming-call'))[0]
     assert 'Иванов Иван' in card.get_attribute('textContent'), card.get_attribute('textContent')
     # в чате — «Присоединиться» в шапке и значок звонка в списке
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Чат']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Чат']").click()
     W(d, 15).until(lambda d: room_row('Иванов Иван'))
     room_row('Иванов Иван')[0].click()
     W(d, 15).until(lambda d: d.find_elements(By.CSS_SELECTOR, '.talk-call.ongoing') and 'Присоединиться' in d.find_element(By.CSS_SELECTOR, '.talk-call').get_attribute('textContent'))
@@ -1525,7 +1526,7 @@ try:
     ok('incoming Talk call: card in any section, answer opens the call, decline silences it; no ring when already in the call')
 
     # Нагрузка на Nextcloud: часто — только уведомления (ответ 304), список бесед — когда они изменились.
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Почта']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Почта']").click()
     time.sleep(3)
     st0 = nc_mock('GET', '/test/state')
     time.sleep(40)
@@ -1544,7 +1545,7 @@ try:
     # приложение уведомлений вернулось — через минуту программа снова им пользуется
     st3 = nc_mock('GET', '/test/state')
     W(d, 90).until(lambda d: nc_mock('GET', '/test/state')['notif_requests'] > st3['notif_requests'])
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Чат']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Чат']").click()
     W(d, 15).until(lambda d: d.find_element(By.CSS_SELECTOR, '.talk-view .calendar-title').text == 'УИТ — общий')
     ok(f'Talk load: in 40 s only {notif_n} notification checks (304) and {rooms_n} conversation list reads; a new message re-reads at once; no notifications app — timer fallback, back within a minute')
 
@@ -1746,7 +1747,7 @@ try:
     ok('chat search finds employees in Nextcloud, including via the address book (exact e-mail)')
 
     # 20. Файлы Nextcloud: папки, публичная ссылка, ссылка в письме, доступ сотруднику, загрузка, удаление.
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Файлы']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Файлы']").click()
     def file_row(name):
         return [r for r in d.find_elements(By.CSS_SELECTOR, '.files-list .file-row') if name in r.get_attribute('textContent')]
     W(d, 20).until(lambda d: file_row('Документы') and file_row('Talk'))
@@ -1836,7 +1837,7 @@ try:
     ok('file uploaded to the current folder and deleted')
     d.save_screenshot(f'{OUT}/13-files.png')
     # Вложение письма → Nextcloud (/Почта).
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Почта']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Почта']").click()
     [f for f in W(d, 20).until(lambda d: d.find_elements(By.CSS_SELECTOR, 'button.folder-item')) if 'Входящие' in f.get_attribute('textContent')][0].click()
     W(d, 20).until(lambda d: any('Отчёт с вложением' in r.get_attribute('textContent') for r in d.find_elements(By.CSS_SELECTOR, '.message-row')))
     [r for r in d.find_elements(By.CSS_SELECTOR, '.message-row') if 'Отчёт с вложением' in r.get_attribute('textContent')][0].click()
@@ -4108,7 +4109,7 @@ try:
     ok('Exchange: mail sent through EWS from the account address, copy kept in «Отправленные»')
     # >>> exchange pim
     import datetime as _dx
-    rail = lambda name: d.find_element(By.XPATH, f"//nav[@class='module-rail']//button[.//span[text()='{name}']]")
+    rail = lambda name: d.find_element(By.XPATH, f"//nav[@class='module-rail']//button[@title='{name}']")
     rail('Календарь').click()
     rng = {'start': (_dx.datetime.utcnow() - _dx.timedelta(days=2)).strftime('%Y-%m-%dT00:00:00Z'), 'end': (_dx.datetime.utcnow() + _dx.timedelta(days=40)).strftime('%Y-%m-%dT00:00:00Z')}
     r = W(d, 30).until(lambda d: (inv('list_events', rng).get('ok') or None))
@@ -4209,7 +4210,7 @@ finally:
 d = session()
 try:
     wait(d, '.message-row', 30); ok('auto-login from keyring after restart')
-    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Чат']]").click()
+    d.find_element(By.XPATH, "//nav[@class='module-rail']//button[@title='Чат']").click()
     # 5 бесед: 4 прежних и «Заметки для себя» (создана в тесте чата)
     W(d, 20).until(lambda d: len(d.find_elements(By.CSS_SELECTOR, '.room-row')) == 5 and not d.find_elements(By.CSS_SELECTOR, '.nc-connect.card'))
     ok('Nextcloud still connected after restart (app password from keyring)')
