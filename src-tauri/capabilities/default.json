@@ -141,6 +141,7 @@
     "allow-create-folder",
     "allow-open-message-window",
     "allow-open-compose-window",
+    "allow-e2e-inline-compose",
     "allow-attachment-data",
     "allow-message-html-remote",
     "allow-nc-avatar",
