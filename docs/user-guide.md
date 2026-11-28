@@ -24,6 +24,11 @@
 - **Windows 8/8.1** — `atom-workspace_*_x64-setup-windows8.exe` (нужен WebView2 Runtime 109).
 - **Astra Linux SE 1.8 / Debian 12 / Ubuntu 22.04+** —
   `sudo apt install ./atom-workspace_*_amd64-astra1.8.deb`.
+  Если раньше стояла версия 0.48.1 или старше, новый пакет сам заменит старый: в нём указаны
+  `Replaces`/`Conflicts` для прежнего имени `rrcki-mail`, поэтому `apt` сначала удалит старый
+  пакет, а затем поставит новый. Настройки, письма и политика администратора при этом не
+  затрагиваются — они лежат вне пакета. При установке вручную через `dpkg -i` старый пакет
+  нужно удалить самому: `sudo apt remove rrcki-mail`, затем `sudo dpkg -i atom-workspace_*.deb`.
 - **Astra Linux SE 1.7** — только `atom-workspace_*_amd64-astra1.7.deb`. Версию Astra покажет
   `cat /etc/astra_version`.
 - **РЕД ОС, ALT, Fedora** — `.rpm`; любой Linux — `.AppImage` (`chmod +x`, запустить).
