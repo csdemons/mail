@@ -229,6 +229,20 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
     a > b
 }
 
+/// Установлен ли DEB-пакет. Имя пакета менялось (`rrcki-mail` → `atom-workspace`),
+/// поэтому смотрим оба списка файлов: иначе чистая установка новой версии не считалась
+/// бы вариантом deb и автообновление молчало.
+fn deb_installed_in(root: &Path) -> bool {
+    ["atom-workspace.list", "rrcki-mail.list"].iter().any(|name| root.join(name).exists())
+}
+
+/// Установлен ли RPM: имя пакета тоже менялось — проверяем оба.
+fn rpm_installed() -> bool {
+    ["atom-workspace", "rrcki-mail"].iter().any(|name| {
+        std::process::Command::new("rpm").args(["-q", name]).output().map(|o| o.status.success()).unwrap_or(false)
+    })
+}
+
 /// Какая сборка запущена. `forced` — сборка задана при компиляции (Astra 1.7).
 pub fn detect_variant(forced: Option<&str>) -> String {
     // E2E: сборка без установки, «вариант» задаёт тест. В релизе этого кода нет.
@@ -250,10 +264,10 @@ pub fn detect_variant(forced: Option<&str>) -> String {
     if std::env::var_os("APPIMAGE").is_some() {
         return "appimage".into();
     }
-    if Path::new("/var/lib/dpkg/info/rrcki-mail.list").exists() {
+    if deb_installed_in(Path::new("/var/lib/dpkg/info")) {
         return "deb".into();
     }
-    if std::process::Command::new("rpm").args(["-q", "rrcki-mail"]).output().map(|o| o.status.success()).unwrap_or(false) {
+    if rpm_installed() {
         return "rpm".into();
     }
     // Запуск из каталога сборки и т.п. — автообновления нет.
@@ -824,6 +838,20 @@ mod tests {
         assert!(verify_file(&a.join("pkg.deb"), "").is_err());
         std::fs::remove_dir_all(&a).unwrap();
         std::fs::remove_dir_all(&b).unwrap();
+    }
+
+    #[test]
+    fn detects_deb_after_package_rename() {
+        // Старые установки: rrcki-mail.list, новые: atom-workspace.list — оба варианта deb.
+        let dir = std::env::temp_dir().join(format!("rrcki-detect-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!deb_installed_in(&dir));
+        std::fs::write(dir.join("rrcki-mail.list"), "").unwrap();
+        assert!(deb_installed_in(&dir));
+        std::fs::remove_file(dir.join("rrcki-mail.list")).unwrap();
+        std::fs::write(dir.join("atom-workspace.list"), "").unwrap();
+        assert!(deb_installed_in(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

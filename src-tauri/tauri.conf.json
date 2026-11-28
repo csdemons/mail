@@ -52,11 +52,15 @@
         "section": "mail",
         "preInstallScript": "deb/preinst",
         "desktopTemplate": "deb/atom-workspace.desktop",
-        "recommends": ["hunspell-ru", "hunspell-en-us", "libayatana-appindicator3-1"]
+        "recommends": ["hunspell-ru", "hunspell-en-us", "libayatana-appindicator3-1"],
+        "replaces": ["rrcki-mail (<< 0.49.1)"],
+        "conflicts": ["rrcki-mail (<< 0.49.1)"]
       },
       "rpm": {
         "desktopTemplate": "deb/atom-workspace.desktop",
-        "recommends": ["hunspell-ru", "hunspell-en-US", "libayatana-appindicator-gtk3"]
+        "recommends": ["hunspell-ru", "hunspell-en-US", "libayatana-appindicator-gtk3"],
+        "obsoletes": ["rrcki-mail < 0.49.1"],
+        "conflicts": ["rrcki-mail < 0.49.1"]
       }
     },
     "macOS": {

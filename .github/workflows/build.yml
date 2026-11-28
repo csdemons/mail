@@ -126,6 +126,29 @@ jobs:
             echo "tauri build — попытка $i не удалась, повтор через $((i * 60)) с"; sleep $((i * 60))
           done
           exit 1
+      - name: "DEB/RPM: миграция с пакета rrcki-mail"
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          # Пакет переименован (rrcki-mail → atom-workspace). Без Replaces/Conflicts dpkg
+          # откажется перезаписывать /usr/bin/rrcki-mail из старого пакета и обновление
+          # сорвётся; без Obsoletes старая RPM останется рядом с новой.
+          deb=$(ls src-tauri/target/release/bundle/deb/*.deb 2>/dev/null | head -1 || true)
+          if [ -n "$deb" ]; then
+            pkg=$(dpkg-deb -f "$deb" Package)
+            rep=$(dpkg-deb -f "$deb" Replaces)
+            con=$(dpkg-deb -f "$deb" Conflicts)
+            echo "deb: $pkg"; echo "  Replaces: $rep"; echo "  Conflicts: $con"
+            test "$pkg" = "atom-workspace" || { echo "::error::имя пакета не atom-workspace: $pkg"; exit 1; }
+            echo "$rep" | grep -q 'rrcki-mail' || { echo "::error::в Replaces нет rrcki-mail — обновление сломается"; exit 1; }
+            echo "$con" | grep -q 'rrcki-mail' || { echo "::error::в Conflicts нет rrcki-mail"; exit 1; }
+          fi
+          rpmf=$(ls src-tauri/target/release/bundle/rpm/*.rpm 2>/dev/null | head -1 || true)
+          if [ -n "$rpmf" ]; then
+            obs=$(rpm -qp --qf '%{OBSOLETES}' "$rpmf" 2>/dev/null || true)
+            echo "rpm: $(basename "$rpmf")"; echo "  Obsoletes: $obs"
+            echo "$obs" | grep -q 'rrcki-mail' || { echo "::error::в Obsoletes нет rrcki-mail"; exit 1; }
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: rrcki-mail-${{ matrix.name }}
