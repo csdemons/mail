@@ -1,0 +1,76 @@
+name: e2e
+
+# Ночной прогон сквозных тестов: Xvfb + GNOME Keyring + tauri-driver + локальные
+# тестовые серверы (Dovecot IMAPS, мок-серверы SMTP/DAV/Nextcloud/SOGo/EWS).
+# Запускается по расписанию и вручную; релиз и основная сборка от него не зависят.
+on:
+  schedule:
+    - cron: '0 3 * * *'   # каждый день в 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: E2E (Xvfb, GNOME Keyring, tauri-driver)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: '**/package-lock.json' }
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with: { toolchain: stable }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with: { workspaces: src-tauri }
+      - name: System deps
+        timeout-minutes: 25
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libssl-dev libsecret-1-dev xvfb webkit2gtk-driver gnome-keyring dbus-x11 \
+            dovecot-imapd python3-pip openssl pkg-config
+      - name: npm ci (с повтором при зависании)
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          for i in 1 2 3; do
+            timeout 420 npm ci --no-audit --no-fund && exit 0
+            echo "npm ci — попытка $i не удалась"; sleep 15
+          done
+          exit 1
+      - name: Python-зависимости тестов
+        # selenium — для e2e.py; aiosmtpd — мок SMTP; radicale — тестовый CalDAV/CardDAV.
+        run: python3 -m pip install --break-system-packages selenium aiosmtpd radicale
+      - name: tauri-driver
+        run: |
+          command -v tauri-driver >/dev/null || cargo install tauri-driver --locked
+      - name: Сборка отладочной версии
+        run: npx tauri build --debug --no-bundle
+      - name: Тестовые серверы (IMAPS + моки)
+        run: |
+          sudo bash tests/imap-server/setup.sh
+          sudo bash tests/servers/start.sh
+      - name: E2E
+        run: dbus-run-session -- tests/e2e/run.sh tests/e2e/e2e.py /tmp/shots
+      - name: Логи при сбое
+        if: failure()
+        run: |
+          echo '--- tauri-driver ---'
+          cat /tmp/tauri-driver.log || true
+          echo '--- серверы ---'
+          sudo tail -n 200 /srv/imaptest/*.log || true
+      - name: Снимки экрана и лог драйвера
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e2e-shots
+          path: |
+            /tmp/shots
+            /tmp/tauri-driver.log
+          if-no-files-found: ignore
