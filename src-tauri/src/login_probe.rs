@@ -76,9 +76,10 @@ fn tls_attempt(host: &str, addr: SocketAddr, connector: &native_tls::TlsConnecto
     connector.connect(host, tcp).map_err(|e| e.to_string())
 }
 
-fn fingerprint(host: &str, addr: SocketAddr) -> Option<String> {
-    // Только рукопожатие без проверки и сразу закрытие: серверу не отправляется ни одной
-    // команды и ни одного байта данных. Нужно, чтобы показать отпечаток для сверки.
+/// Сведения о сертификате сервера: кому выдан, кем, на какой срок и какие имена.
+/// Рукопожатие идёт без проверки и сразу закрывается: серверу не отправляется ни одной
+/// команды и ни одного байта данных. Нужно, чтобы показать данные для сверки.
+fn cert_report(host: &str, addr: SocketAddr) -> Option<Vec<String>> {
     let insecure = native_tls::TlsConnector::builder()
         .danger_accept_invalid_certs(true)
         .build()
@@ -88,9 +89,64 @@ fn fingerprint(host: &str, addr: SocketAddr) -> Option<String> {
     let stream = insecure.connect(host, tcp).ok()?;
     let cert = stream.peer_certificate().ok().flatten()?;
     let der = cert.to_der().ok()?;
+    let mut out = cert_lines(&der)?;
     let digest = Sha256::digest(&der);
     let hex: String = digest.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
-    Some(hex)
+    out.push(format!("SHA-256: {hex}"));
+    Some(out)
+}
+
+/// Разбор DER сертификата: строки для отчёта. Отдельно — предупреждение про срок
+/// больше 398 дней: macOS такие серверные сертификаты не принимает (правило Apple),
+/// сколько бы корней ни было установлено.
+pub(crate) fn cert_lines(der: &[u8]) -> Option<Vec<String>> {
+    use x509_parser::prelude::*;
+    let (_, cert) = X509Certificate::from_der(der).ok()?;
+    let nb = cert.validity().not_before.to_datetime();
+    let na = cert.validity().not_after.to_datetime();
+    let days = (na - nb).whole_days();
+    let date = |t: &::time::OffsetDateTime| format!("{:04}-{:02}-{:02}", t.year(), u8::from(t.month()), t.day());
+    let mut out = vec![
+        format!("Сертификат: {}", cert.subject()),
+        format!("Издатель: {}", cert.issuer()),
+        format!("Срок: {} — {} ({} дней)", date(&nb), date(&na), days),
+    ];
+    let mut names = Vec::new();
+    if let Ok(Some(san)) = cert.subject_alternative_name() {
+        for gn in &san.value.general_names {
+            match gn {
+                GeneralName::DNSName(d) => names.push((*d).to_string()),
+                GeneralName::IPAddress(bytes) => {
+                    let ip = match bytes.len() {
+                        4 => Some(std::net::IpAddr::from([bytes[0], bytes[1], bytes[2], bytes[3]])),
+                        16 => {
+                            let mut octets = [0u8; 16];
+                            octets.copy_from_slice(bytes);
+                            Some(std::net::IpAddr::from(octets))
+                        }
+                        _ => None,
+                    };
+                    if let Some(ip) = ip {
+                        names.push(ip.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if !names.is_empty() {
+        out.push(format!("Имена: {}", names.join(", ")));
+    }
+    let now = ::time::OffsetDateTime::now_utc();
+    if na < now {
+        out.push("Внимание: сертификат истёк.".into());
+    } else if days > 398 {
+        out.push(format!(
+            "Внимание: срок {} дней — больше 398. macOS такой серверный сертификат не принимает (правило Apple), установка корней не помогает; нужен перевыпуск на срок до 398 дней.",
+            days
+        ));
+    }
+    Some(out)
 }
 
 fn greeting(stream: &mut dyn Read, label: &str) -> Option<String> {
@@ -182,8 +238,10 @@ fn probe_blocking(host: &str, port: u16, mode: &str) -> String {
     }
 
     // 6. Отпечаток сертификата — полезен поддержке.
-    if let Some(fp) = fingerprint(host, addr) {
-        line(&mut out, format!("Сертификат SHA-256: {fp}"));
+    if let Some(lines) = cert_report(host, addr) {
+        for text in lines {
+            line(&mut out, text);
+        }
     }
 
     line(&mut out, "");
@@ -244,6 +302,38 @@ mod tests {
         assert!(verdict(true, false).contains("extra-ca.pem"));
         assert!(verdict(false, true).contains("0.47.0"));
         assert!(verdict(false, false).contains("отпечаток"));
+    }
+
+    fn make_cert(days: i64, cn: &str) -> Vec<u8> {
+        use rcgen::{CertificateParams, DnType, KeyPair};
+        let now = time::OffsetDateTime::now_utc();
+        let mut params = CertificateParams::new(vec![cn.to_string()]).expect("params");
+        params.distinguished_name.push(DnType::CommonName, cn);
+        params.not_before = now - time::Duration::days(1);
+        params.not_after = now + time::Duration::days(days);
+        let key = KeyPair::generate().expect("key");
+        params.self_signed(&key).expect("cert").der().as_ref().to_vec()
+    }
+
+    #[test]
+    fn certificate_details_are_parsed() {
+        let lines = cert_lines(&make_cert(90, "*.nrcki.ru")).expect("parse");
+        let text = lines.join("\n");
+        assert!(text.contains("Сертификат:"), "{text}");
+        assert!(text.contains("Издатель:"), "{text}");
+        assert!(text.contains("*.nrcki.ru"), "{text}");
+        assert!(text.contains("дней"), "{text}");
+    }
+
+    #[test]
+    fn long_validity_warns_about_macos() {
+        let lines = cert_lines(&make_cert(800, "mail.nrcki.ru")).expect("parse");
+        let text = lines.join("\n");
+        assert!(text.contains("398"), "{text}");
+        assert!(text.contains("macOS"), "{text}");
+        // Обычный срок — без предупреждения.
+        let ok = cert_lines(&make_cert(90, "mail.nrcki.ru")).expect("parse").join("\n");
+        assert!(!ok.contains("398"), "{ok}");
     }
 
     #[test]

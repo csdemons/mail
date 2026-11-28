@@ -297,7 +297,7 @@ try:
     assert st['dot'] not in ('rgba(0, 0, 0, 0)', 'transparent') and int(st['bold']) >= 600, st
     time.sleep(0.5); d.save_screenshot(f'{OUT}/14-dark-inbox.png')
     d.find_element(By.CSS_SELECTOR, '.compose-top').click()
-    to = wait(d, '.compose-modal .recipient-field input'); to.send_keys('Иванов Иван <ivanov@inst.test>')
+    to = wait(d, '.compose-modal .recipient-field input, .recipient-field textarea'); to.send_keys('Иванов Иван <ivanov@inst.test>')
     assert d.execute_script("return getComputedStyle(arguments[0]).color", to) == 'rgb(244, 247, 252)'
     sel = d.find_element(By.CSS_SELECTOR, '.compose-modal .rt-font')
     assert d.execute_script("return getComputedStyle(arguments[0]).backgroundColor", sel) == 'rgb(28, 35, 48)'
@@ -306,7 +306,7 @@ try:
     d.find_element(By.CSS_SELECTOR, 'button[aria-label="Тема"]').click()
     W(d, 5).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.app-shell.theme-dark'))
     d.find_element(By.CSS_SELECTOR, '.compose-top').click()
-    to = wait(d, '.compose-modal .recipient-field input')
+    to = wait(d, '.compose-modal .recipient-field input, .recipient-field textarea')
     assert d.execute_script("return getComputedStyle(arguments[0]).color", to) == 'rgb(15, 23, 42)'
     close_composer(d)
     ok('dark theme: unread rows highlighted, compose window and recipients readable; light: recipients near-black')
@@ -339,7 +339,7 @@ try:
     before = len(outbox())
     [b for b in d.find_elements(By.CSS_SELECTOR, '.contact-card button') if 'Написать' in b.text][0].click()
     wait(d, '.compose-modal')
-    to = d.find_element(By.CSS_SELECTOR, '.recipient-field input').get_attribute('value')
+    to = d.find_element(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea').get_attribute('value')
     assert 'ivanov@inst.test' in to, to
     subj = d.find_element(By.CSS_SELECTOR, 'input[placeholder="Тема письма"]'); subj.send_keys('Проверка отправки из RRCKI Mail')
     body = d.find_element(By.CSS_SELECTOR, '.compose-body')
@@ -406,14 +406,14 @@ try:
     wait(d, '.attachment-card')
     [b for b in d.find_elements(By.CSS_SELECTOR, '.reader-actions button') if 'Ответить' in b.text][0].click()
     wait(d, '.compose-modal')
-    fields = d.find_elements(By.CSS_SELECTOR, '.recipient-field input')
+    fields = d.find_elements(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea')
     assert 'yushkov_do@inst.test' in fields[0].get_attribute('value'); 
     assert d.find_element(By.CSS_SELECTOR, 'input[placeholder="Тема письма"]').get_attribute('value') == 'Re: Отчёт с вложением'
     d.find_element(By.CSS_SELECTOR, '.add-cc').click()
     # Запись «как в корпоративной книге»: появилась на сервере после загрузки списка,
     # клиент о ней не знает — найти её можно только поиском на сервере.
     assert dav_put('/test@corp.test/contacts/sidorov.vcf', 'BEGIN:VCARD\r\nVERSION:3.0\r\nUID:sidorov\r\nFN:Сидоров Олег\r\nN:Сидоров;Олег;;;\r\nEMAIL:sidorov@inst.test\r\nORG:НИЦ КИ\\, ОИБ\r\nTITLE:Аналитик\r\nEND:VCARD\r\n') in (200, 201, 204)
-    cc = d.find_elements(By.CSS_SELECTOR, '.recipient-field input')[1]; cc.send_keys('Сидор')
+    cc = d.find_elements(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea')[1]; cc.send_keys('Сидор')
     sug = W(d, 10).until(lambda d: [b for b in d.find_elements(By.CSS_SELECTOR, '.suggestions button') if 'sidorov@inst.test' in b.get_attribute('textContent')])
     assert 'Аналитик' in sug[0].get_attribute('textContent'); ok('recipient found by server-side address book search (GAL-like)')
     clear(cc); dav_delete('/test@corp.test/contacts/sidorov.vcf')
@@ -770,7 +770,7 @@ try:
     d.find_element(By.CSS_SELECTOR, '.compose-top').click()
     cm = wait(d, '.compose-modal')
     assert css("return getComputedStyle(document.querySelector('.rt-content')).fontFamily").startswith('"DejaVu Sans"')
-    set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input'), 'ivanov@inst.test')
+    set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea'), 'ivanov@inst.test')
     set_value(d, d.find_element(By.CSS_SELECTOR, 'input[placeholder="Тема письма"]'), 'E2E font mail')
     d.execute_script("arguments[0].focus(); document.execCommand('insertText', false, 'Текст своим шрифтом')", d.find_element(By.CSS_SELECTOR, '.compose-body'))
     d.find_element(By.CSS_SELECTOR, '.compose-modal button[type=submit]').click()
@@ -1384,7 +1384,7 @@ try:
     d.save_screenshot(f'{OUT}/talk-profile-busy.png')
     [b for b in pf.find_elements(By.TAG_NAME, 'button') if 'Написать письмо' in b.text][0].click()
     cm = wait(d, '.compose-modal')
-    W(d, 5).until(lambda d: 'ivanov@inst.test' in (cm.get_attribute('textContent') + ' '.join(i.get_attribute('value') or '' for i in cm.find_elements(By.CSS_SELECTOR, '.recipient-field input'))))
+    W(d, 5).until(lambda d: 'ivanov@inst.test' in (cm.get_attribute('textContent') + ' '.join(i.get_attribute('value') or '' for i in cm.find_elements(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea'))))
     close_composer(d)
     d.find_element(By.XPATH, "//nav[@class='module-rail']//button[.//span[text()='Чат']]").click()
     author = W(d, 15).until(lambda d: [b for b in d.find_elements(By.CSS_SELECTOR, '.talk-msg button.talk-author') if 'Иванов Иван' in b.get_attribute('textContent')])[-1]
@@ -1945,7 +1945,7 @@ try:
     W(d, 10).until(lambda d: 'E2E reply-all' in d.find_element(By.CSS_SELECTOR, '.reader-title-row').get_attribute('textContent'))
     d.find_element(By.CSS_SELECTOR, '.reader-toolbar button[aria-label="Ответить всем"]').click()
     wait(d, '.compose-modal')
-    fields = d.find_elements(By.CSS_SELECTOR, '.compose-modal .recipient-field input')
+    fields = d.find_elements(By.CSS_SELECTOR, '.compose-modal .recipient-field input, .recipient-field textarea')
     to_v, cc_v = fields[0].get_attribute('value'), fields[1].get_attribute('value')
     assert 'boss@inst.test' in to_v and 'petrov@inst.test' in to_v and 'test@corp.test' not in to_v, to_v
     assert 'sidorov@inst.test' in cc_v and 'test@corp.test' not in cc_v, cc_v
@@ -1981,7 +1981,7 @@ try:
     d.find_element(By.CSS_SELECTOR, '.message-window button[aria-label="Флажок"]').click()
     W(d, 10).until(lambda d: '\\Flagged' in (flags_of('INBOX', 'E2E window') or ''))
     [b for b in d.find_elements(By.CSS_SELECTOR, '.message-window-toolbar button') if 'Всем' in b.text][0].click()
-    to_v = wait(d, '.compose-modal .recipient-field input').get_attribute('value')
+    to_v = wait(d, '.compose-modal .recipient-field input, .recipient-field textarea').get_attribute('value')
     assert 'boss@inst.test' in to_v and 'petrov@inst.test' in to_v, to_v
     close_composer(d)
     ok('message window: opens separately, font size, flag, reply all')
@@ -2014,7 +2014,7 @@ try:
     W(d, 5).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.context-menu'))
     menu_pick(row('E2E ctx one')[0], 'Ответить')
     W(d, 10).until(lambda d: d.find_element(By.CSS_SELECTOR, 'input[placeholder="Тема письма"]').get_attribute('value') == 'Re: E2E ctx one')
-    assert 'colleague@inst.test' in d.find_element(By.CSS_SELECTOR, '.compose-modal .recipient-field input').get_attribute('value')
+    assert 'colleague@inst.test' in d.find_element(By.CSS_SELECTOR, '.compose-modal .recipient-field input, .recipient-field textarea').get_attribute('value')
     close_composer(d)
     menu_pick(row('E2E ctx one')[0], 'Пометить как важное')
     W(d, 10).until(lambda d: '$label1' in (flags_of('INBOX', 'E2E ctx one') or ''))
@@ -2837,7 +2837,7 @@ try:
     def compose(to, subject, text):
         d.find_element(By.CSS_SELECTOR, '.compose-top').click()
         wait(d, '.compose-modal')
-        set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input'), to)
+        set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea'), to)
         set_value(d, d.find_element(By.CSS_SELECTOR, 'input[placeholder="Тема письма"]'), subject)
         body = d.find_element(By.CSS_SELECTOR, '.compose-body')
         d.execute_script("arguments[0].focus(); const r = document.createRange(); r.setStart(arguments[0], 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('insertText', false, arguments[1])", body, text)
@@ -2989,7 +2989,7 @@ try:
     d.find_element(By.CSS_SELECTOR, '.reader-toolbar button[aria-label="Переслать"]').click()
     W(d, 15).until(lambda d: d.find_elements(By.CSS_SELECTOR, '.compose-files') and 'Смета 2027.xlsx' in d.find_element(By.CSS_SELECTOR, '.compose-files').get_attribute('textContent') and 'plan.pdf' in d.find_element(By.CSS_SELECTOR, '.compose-files').get_attribute('textContent'))
     assert d.find_element(By.CSS_SELECTOR, 'input[placeholder="Тема письма"]').get_attribute('value') == 'Fwd: E2E пересылка'
-    set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input'), 'colleague@inst.test')
+    set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea'), 'colleague@inst.test')
     d.find_element(By.CSS_SELECTOR, '.compose-modal button[type=submit]').click()
     W(d, 20).until(lambda d: sent_with('Fwd: E2E пересылка'))
     fwd = email.message_from_bytes(subject_of(sent_with('Fwd: E2E пересылка')[0])[1])
@@ -3074,7 +3074,7 @@ try:
       t.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: dt}));""")
     W(d, 10).until(lambda d: d.find_elements(By.CSS_SELECTOR, '.compose-modal') and any('План работ.docx' in c.get_attribute('textContent') for c in d.find_elements(By.CSS_SELECTOR, '.compose-files .file-chip')))
     assert d.find_element(By.CSS_SELECTOR, 'input[placeholder="Тема письма"]').get_attribute('value') == 'План работ.docx'
-    set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input'), 'colleague@inst.test')
+    set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea'), 'colleague@inst.test')
     d.find_element(By.CSS_SELECTOR, '.compose-modal button[type=submit]').click()
     W(d, 20).until(lambda d: sent_with('План работ.docx'))
     fm2 = email.message_from_bytes(subject_of(sent_with('План работ.docx')[0])[1])
@@ -3335,7 +3335,7 @@ try:
     before = len(outbox())
     d.find_element(By.CSS_SELECTOR, '.compose-top').click()
     wait(d, '.compose-modal')
-    set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input'), 'colleague@inst.test')
+    set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea'), 'colleague@inst.test')
     set_value(d, d.find_element(By.CSS_SELECTOR, 'input[placeholder="Тема письма"]'), 'E2E перетаскивание')
     d.execute_script("""
       const dt = new DataTransfer(); dt.items.add(new File(['перетащенный файл'], 'Смета.txt', {type: 'text/plain'}));
@@ -3446,7 +3446,7 @@ try:
         ActionChains(d).key_down(Keys.CONTROL).send_keys('s').key_up(Keys.CONTROL).perform()
     d.find_element(By.CSS_SELECTOR, '.compose-top').click()
     cm = wait(d, '.compose-modal')
-    cm.find_element(By.CSS_SELECTOR, '.recipient-field input').send_keys('Иванов Иван Иванович <ivanov@inst.test>, ')
+    cm.find_element(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea').send_keys('Иванов Иван Иванович <ivanov@inst.test>, ')
     cm.find_element(By.CSS_SELECTOR, 'input[placeholder="Тема письма"]').send_keys('E2E черновик')
     body = cm.find_element(By.CSS_SELECTOR, '[aria-label="Текст письма"]')
     d.execute_script("arguments[0].focus(); const r = document.createRange(); r.setStart(arguments[0], 0); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('insertText', false, 'Первая версия')", body)
@@ -3471,7 +3471,7 @@ try:
     cm = wait(d, '.compose-modal')
     assert cm.find_element(By.CSS_SELECTOR, 'input[placeholder="Тема письма"]').get_attribute('value') == 'E2E черновик'
     body = cm.find_element(By.CSS_SELECTOR, '[aria-label="Текст письма"]')
-    assert 'и вторая' in body.get_attribute('textContent') and 'ivanov@inst.test' in cm.find_element(By.CSS_SELECTOR, '.recipient-field input').get_attribute('value')
+    assert 'и вторая' in body.get_attribute('textContent') and 'ivanov@inst.test' in cm.find_element(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea').get_attribute('value')
     d.execute_script("arguments[0].focus(); document.execCommand('insertText', false, ' третья')", body)
     save_now()
     W(d, 20).until(lambda d: (lambda v: len(v) == 1 and 'третья' in v[0][1] and v[0][0] != v1[0][0])(drafts_with('E2E черновик')))
@@ -3493,7 +3493,7 @@ try:
     [f for f in d.find_elements(By.CSS_SELECTOR, 'button.folder-item') if 'Входящие' in f.get_attribute('textContent')][0].click()
     d.find_element(By.CSS_SELECTOR, '.compose-top').click()
     cm = wait(d, '.compose-modal')
-    cm.find_element(By.CSS_SELECTOR, '.recipient-field input').send_keys('Иванов Иван Иванович <ivanov@inst.test>, ')
+    cm.find_element(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea').send_keys('Иванов Иван Иванович <ivanov@inst.test>, ')
     cm.find_element(By.CSS_SELECTOR, 'input[placeholder="Тема письма"]').send_keys('Согласование')
     body = cm.find_element(By.CSS_SELECTOR, '[aria-label="Текст письма"]')
     d.execute_script("arguments[0].innerHTML = '<div>Уважаемый {имя}!</div><div>По теме «{тема}» — {дата}.</div><div>{организация}</div><div>{моё имя}</div>'", body)
@@ -3519,7 +3519,7 @@ try:
     ok('ready answers: variables {имя} (first name and patronymic), {тема}, {дата}, {организация}; unknown ones highlighted; Ctrl+Shift+T')
 
     # Проверка адресатов: внешний адрес с вложением и незнакомым доменом — предупреждение; «Отправить» — уходит.
-    set_value(d, cm.find_element(By.CSS_SELECTOR, '.recipient-field input'), 'partner@nowhere-new.example, ivanov@inst.test, ')
+    set_value(d, cm.find_element(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea'), 'partner@nowhere-new.example, ivanov@inst.test, ')
     cm.find_element(By.CSS_SELECTOR, 'button[type=submit]').click()
     warn = wait(d, '[role=alertdialog][aria-label="Внешние получатели"]')
     wt = warn.get_attribute('textContent')
@@ -3528,7 +3528,7 @@ try:
     [b for b in warn.find_elements(By.TAG_NAME, 'button') if 'Вернуться к письму' in b.text][0].click()
     assert d.find_elements(By.CSS_SELECTOR, '.compose-modal') and not any(subject_of(p)[0] == 'Согласование' for p in outbox())
     # Только свои — без вопросов.
-    set_value(d, cm.find_element(By.CSS_SELECTOR, '.recipient-field input'), 'ivanov@inst.test, ')
+    set_value(d, cm.find_element(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea'), 'ivanov@inst.test, ')
     cm.find_element(By.CSS_SELECTOR, 'button[type=submit]').click()
     W(d, 20).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.compose-modal'))
     assert not d.find_elements(By.CSS_SELECTOR, '[aria-label="Внешние получатели"]')
@@ -4047,7 +4047,7 @@ try:
     wait(d, '.compose-modal')
     pick = Select(W(d, 10).until(lambda d: d.find_elements(By.CSS_SELECTOR, '.compose-modal select[aria-label="От кого"]'))[0])
     W(d, 10).until(lambda d: pick.first_selected_option.get_attribute('value') == 'kadry@exch.test')
-    set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input'), 'petrov@exch.test')
+    set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea'), 'petrov@exch.test')
     set_value(d, d.find_element(By.CSS_SELECTOR, 'input[placeholder="Тема письма"]'), 'E2E от имени кадров')
     d.find_element(By.CSS_SELECTOR, '.compose-modal button[type=submit]').click()
     W(d, 30).until(lambda d: 'Нет права отправлять письма от имени kadry@exch.test' in d.find_element(By.CSS_SELECTOR, '.compose-modal').text)
@@ -4095,7 +4095,7 @@ try:
     # отправка — через Exchange (копия в «Отправленные» на сервере)
     d.find_element(By.CSS_SELECTOR, '.compose-top').click()
     wait(d, '.compose-modal')
-    set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input'), 'petrov@exch.test')
+    set_value(d, d.find_element(By.CSS_SELECTOR, '.recipient-field input, .recipient-field textarea'), 'petrov@exch.test')
     set_value(d, d.find_element(By.CSS_SELECTOR, 'input[placeholder="Тема письма"]'), 'E2E Exchange отправка')
     body = d.find_element(By.CSS_SELECTOR, '.compose-body')
     d.execute_script("arguments[0].focus(); document.execCommand('insertText', false, arguments[1])", body, 'Через EWS')
