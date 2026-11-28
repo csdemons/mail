@@ -223,6 +223,20 @@ pub async fn open_message_window(app: AppHandle, folder: String, uid: u32, title
     crate::host::open_window(&app, &label, &title, &format!("window.__RRCKI_MESSAGE = {params};"))
 }
 
+/// Только для E2E (отладочная сборка): письмо открывается модальным окном, а не отдельным —
+/// так сквозные тесты не переключаются между окнами на каждом шаге.
+#[tauri::command]
+pub fn e2e_inline_compose() -> bool {
+    #[cfg(debug_assertions)]
+    {
+        std::env::var("RRCKI_E2E_INLINE_COMPOSE").is_ok()
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        false
+    }
+}
+
 /// Открывает новое письмо в отдельном окне — его можно перенести на другой монитор
 /// и развернуть: модальное окно главного окна за его пределы выйти не может.
 /// Метка `msg-compose-*`: окна писем уже имеют разрешения на отправку и черновики.

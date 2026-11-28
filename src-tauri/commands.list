@@ -140,6 +140,7 @@ move_messages           msg
 create_folder           msg
 open_message_window
 open_compose_window
+e2e_inline_compose
 attachment_data         msg
 message_html_remote     msg
 nc_avatar

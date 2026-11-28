@@ -29,13 +29,15 @@ export interface ActionsDeps {
   replySignature: string
   startDraft: (draft: Draft, folder?: string | null) => void
   meFor: (folder: string | null | undefined) => string
+  /** Только E2E: открывать письмо модальным окном, а не отдельным. */
+  inlineCompose: boolean
 }
 
 export function createActions(deps: ActionsDeps) {
   const {
     setNotice, folders, loadFolders, setConfirmDelete, setRowMenu, checked, pool, selected,
     setChecked, dropFromList, detail, windowOpened, profile, myAddress, sigs, signature,
-    replySignature, startDraft, meFor,
+    replySignature, startDraft, meFor, inlineCompose,
   } = deps
 
   /** Письма, над которыми выполняется действие: отмеченные, иначе открытое. */
@@ -139,6 +141,8 @@ export function createActions(deps: ActionsDeps) {
 
   /** Открыть новое письмо отдельным окном; если окно не открылось — обычным окном-модалом. */
   function composeInWindow(draft: Draft) {
+    // E2E: модальное окно вместо отдельного — тесты работают в одном окне.
+    if (inlineCompose) { startDraft(draft); return }
     const from = profile?.displayName ? `${profile.displayName} <${myAddress}>` : myAddress
     void api.openComposeWindow(JSON.stringify({ from, draft })).then(() => {
       // Возврат фокуса в главное окно обновит папки и список после отправки.
