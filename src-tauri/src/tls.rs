@@ -202,7 +202,9 @@ mod tests {
     fn test_certs() -> Option<(String, String, String)> {
         use std::process::Command;
 
-        let dir = std::env::temp_dir().join(format!("rrcki-tls-{}", std::process::id()));
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("rrcki-tls-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).ok()?;
         std::fs::write(dir.join("ca.cnf"),
             "[req]\ndistinguished_name=dn\nx509_extensions=v3_ca\nprompt=no\n[dn]\nCN=Atom Workspace Test CA\n[v3_ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n").ok()?;
@@ -236,6 +238,14 @@ mod tests {
 
     /// Локальный TLS-сервер с тестовым сертификатом на localhost: проверяет настоящую
     /// рукопожатую проверку цепочки, без сети и без внешних серверов.
+    /// На macOS импорт ключа в связку ключей не переносит параллельных вызовов:
+    /// два TLS-теста одновременно получают errSecItemNotFound. Выполняем их по очереди.
+    #[cfg(unix)]
+    fn handshake_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[cfg(unix)]
     fn start_test_server(server_pem: &str, key_pem: &str) -> (std::net::SocketAddr, std::thread::JoinHandle<()>) {
         let identity = native_tls::Identity::from_pkcs8(server_pem.as_bytes(), key_pem.as_bytes()).expect("identity");
@@ -303,6 +313,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn trusts_local_server_with_added_root() {
+        let _guard = handshake_lock();
         // Тест без сети: локальный TLS-сервер с сертификатом от тестового УЦ.
         // Так проверяется, что add_root_certificate действительно даёт доверие,
         // а не только что вызов не падает.
@@ -328,6 +339,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn rejects_local_server_without_root() {
+        let _guard = handshake_lock();
         // Тот же сервер без добавленного корня: проверка цепочки обязана отказать.
         let Some((_ca_pem, server_pem, key_pem)) = test_certs() else { return };
         let (addr, handle) = start_test_server(&server_pem, &key_pem);
