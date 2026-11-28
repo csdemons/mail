@@ -192,45 +192,62 @@ mod tests {
         \n\
         -----BEGIN CERTIFICATE-----\nREVG\n-----END CERTIFICATE-----\n";
 
-    // На Windows schannel принимает identity только с RSA-ключом, а rcgen без ring-RSA
-    // генерирует ECDSA; там тест пропускается. macOS и Linux (то, что важно) — проверяются.
-    #[cfg(not(windows))]
-    /// Тестовый УЦ и сертификат localhost, выпущенные во время теста на 30 дней.
-    /// Статичные сертификаты не годятся: macOS отвергает слишком долгий срок действия
-    /// («The validity period in the certificate exceeds the maximum allowed»), а короткие
-    /// статичные истекли бы и уронили тест через год.
-    fn test_certs() -> (String, String, String) {
-        use rcgen::{BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair, KeyUsagePurpose, SanType};
-        let now = time::OffsetDateTime::now_utc();
-        let mut ca = CertificateParams::new(Vec::new()).expect("ca params");
-        ca.distinguished_name.push(DnType::CommonName, "Atom Workspace Test CA");
-        ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        ca.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-        ca.not_before = now - time::Duration::days(1);
-        ca.not_after = now + time::Duration::days(30);
-        let ca_key = KeyPair::generate().expect("ca key");
-        let ca_cert = ca.self_signed(&ca_key).expect("ca cert");
+    // Рукопожатие с локальным сервером: на Linux и macOS. Сертификаты выпускает системный
+    // openssl (RSA): native_tls на macOS не импортирует ECDSA-ключ rcgen, а на Windows
+    // schannel требует RSA. Windows пропускаем — там openssl может отсутствовать.
+    /// Тестовый УЦ и сертификат localhost на 30 дней, выпущенные системным openssl (RSA):
+    /// на macOS native_tls не импортирует ECDSA-ключ rcgen, а на Windows schannel требует RSA.
+    /// Если openssl нет — тест пропускается (не падает).
+    #[cfg(unix)]
+    fn test_certs() -> Option<(String, String, String)> {
+        use std::process::Command;
 
-        let mut server = CertificateParams::new(vec!["localhost".to_string()]).expect("srv params");
-        server.distinguished_name.push(DnType::CommonName, "localhost");
-        server.subject_alt_names = vec![
-            SanType::DnsName("localhost".try_into().expect("dns")),
-            SanType::IpAddress(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
-        ];
-        server.key_usages = vec![KeyUsagePurpose::DigitalSignature, KeyUsagePurpose::KeyEncipherment];
-        server.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
-        server.not_before = now - time::Duration::days(1);
-        server.not_after = now + time::Duration::days(30);
-        let server_key = KeyPair::generate().expect("srv key");
-        let server_cert = server.signed_by(&server_key, &ca_cert, &ca_key).expect("srv cert");
-        (ca_cert.pem(), server_cert.pem(), server_key.serialize_pem())
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("rrcki-tls-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::write(dir.join("ca.cnf"),
+            "[req]\ndistinguished_name=dn\nx509_extensions=v3_ca\nprompt=no\n[dn]\nCN=Atom Workspace Test CA\n[v3_ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n").ok()?;
+        std::fs::write(dir.join("srv.cnf"),
+            "[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=localhost\n[v3_srv]\nsubjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n").ok()?;
+        let run = |args: &[&str]| -> bool {
+            Command::new("openssl")
+                .args(args)
+                .current_dir(&dir)
+                .output()
+                .map(|o| o.status.success())
+                .unwrap_or(false)
+        };
+        let ok = run(&["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-config", "ca.cnf", "-keyout", "ca.key", "-out", "ca.pem"])
+            && run(&["req", "-newkey", "rsa:2048", "-nodes", "-config", "srv.cnf", "-keyout", "srv.key", "-out", "srv.csr"])
+            && run(&["x509", "-req", "-in", "srv.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-days", "30", "-extfile", "srv.cnf", "-extensions", "v3_srv", "-out", "srv.pem"])
+            && run(&["pkcs8", "-topk8", "-nocrypt", "-in", "srv.key", "-out", "srv8.key"]);
+        let out = if ok {
+            let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+            match (read("ca.pem"), read("srv.pem"), read("srv8.key")) {
+                (Some(ca), Some(srv), Some(key)) => Some((ca, srv, key)),
+                _ => None,
+            }
+        } else {
+            eprintln!("openssl недоступен — тест с локальным TLS пропущен");
+            None
+        };
+        std::fs::remove_dir_all(&dir).ok();
+        out
     }
 
     /// Локальный TLS-сервер с тестовым сертификатом на localhost: проверяет настоящую
     /// рукопожатую проверку цепочки, без сети и без внешних серверов.
-    #[cfg(not(windows))]
-    fn start_test_server() -> (std::net::SocketAddr, std::thread::JoinHandle<()>) {
-        let (_ca_pem, server_pem, key_pem) = test_certs();
+    /// На macOS импорт ключа в связку ключей не переносит параллельных вызовов:
+    /// два TLS-теста одновременно получают errSecItemNotFound. Выполняем их по очереди.
+    #[cfg(unix)]
+    fn handshake_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    #[cfg(unix)]
+    fn start_test_server(server_pem: &str, key_pem: &str) -> (std::net::SocketAddr, std::thread::JoinHandle<()>) {
         let identity = native_tls::Identity::from_pkcs8(server_pem.as_bytes(), key_pem.as_bytes()).expect("identity");
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let addr = listener.local_addr().expect("addr");
@@ -294,15 +311,17 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(windows))]
+    #[cfg(unix)]
     fn trusts_local_server_with_added_root() {
+        let _guard = handshake_lock();
         // Тест без сети: локальный TLS-сервер с сертификатом от тестового УЦ.
         // Так проверяется, что add_root_certificate действительно даёт доверие,
         // а не только что вызов не падает.
-        let (ca_pem, _server, _key) = test_certs();
+        let Some((ca_pem, server_pem, key_pem)) = test_certs() else { return };
         let ca = parse_pem(&ca_pem);
         for disable_builtin in [false, true] {
-            let (addr, handle) = start_test_server();
+            // Один и тот же УЦ на весь тест: сервер и клиент должны видеть одну пару.
+            let (addr, handle) = start_test_server(&server_pem, &key_pem);
             let stream = std::net::TcpStream::connect(addr).expect("tcp");
             stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
             let roots = ca
@@ -318,10 +337,12 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(windows))]
+    #[cfg(unix)]
     fn rejects_local_server_without_root() {
+        let _guard = handshake_lock();
         // Тот же сервер без добавленного корня: проверка цепочки обязана отказать.
-        let (addr, handle) = start_test_server();
+        let Some((_ca_pem, server_pem, key_pem)) = test_certs() else { return };
+        let (addr, handle) = start_test_server(&server_pem, &key_pem);
         let stream = std::net::TcpStream::connect(addr).expect("tcp");
         stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
         let connector = native_tls::TlsConnector::builder().build().expect("connector");
