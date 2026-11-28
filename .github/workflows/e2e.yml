@@ -48,7 +48,9 @@ jobs:
         # Ставим в системный Python: мок-серверы запускаются через sudo, и пакеты
         # пользователя им не видны (первый прогон упал именно на этом).
         # selenium — для e2e.py; aiosmtpd — мок SMTP; radicale — тестовый CalDAV/CardDAV.
-        run: sudo python3 -m pip install --break-system-packages selenium aiosmtpd radicale
+        # --ignore-installed: в ubuntu-24.04 часть библиотек стоит из Debian, и pip не может
+        # их удалить («Cannot uninstall urllib3 … RECORD file not found») — ставим свои поверх.
+        run: sudo python3 -m pip install --break-system-packages --ignore-installed selenium aiosmtpd radicale
       - name: tauri-driver
         run: |
           command -v tauri-driver >/dev/null || cargo install tauri-driver --locked
