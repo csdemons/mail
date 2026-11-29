@@ -17,6 +17,16 @@ APP = os.environ.get('RRCKI_MAIL_BIN', os.path.join(os.path.dirname(__file__), '
 OUT = sys.argv[1]
 T0 = time.time()
 ok = lambda msg: print('PASS', msg, f'[{time.time() - T0:.0f}s]', flush=True)
+
+
+def focus_app_window():
+    # В Xvfb оконный менеджер есть, но окно не получает вводный фокус само:
+    # отметка «прочитано» в чате ставится только в сфокусированном окне.
+    try:
+        subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', 'Atom Workspace', 'windowactivate', '--sync'],
+                       timeout=15, check=False)
+    except Exception as e:  # noqa: BLE001 — стенд, не тест
+        print('focus_app_window failed:', e)
 # Если прогон завис, через заданное время в журнал попадёт стек, где именно.
 faulthandler.dump_traceback_later(int(os.environ.get('E2E_STACK_AFTER', '6000')), repeat=True)
 
@@ -890,8 +900,8 @@ try:
     assert not any('reaction' in m for m in msgs); ok('history: mentions and files rendered, reaction events hidden')
     # Отметка «прочитано» ставится только в сфокусированном окне: печатаем состояние,
     # чтобы при падении было видно, в чём дело.
+    focus_app_window()
     print('focus state:', d.execute_script('return [document.hasFocus(), document.hidden]'))
-    d.execute_script('window.focus()')
     W(d, 15).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.rail-badge')); ok('chat badge cleared after reading')
 
     # Фото в чате: уменьшенная копия в ленте, просмотр во встроенном окне, сохранение на компьютер.
