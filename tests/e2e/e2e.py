@@ -967,8 +967,18 @@ try:
     last = nc_mock('GET', '/test/state')['messages']['abc123'][-1]
     assert last['message'] == 'Буду в среду' and last['parent']['id'] == 1, last; ok('reply with quote')
     # Файл: скрепка → (диалог подменён RRCKI_E2E_PICK) → плашка → отправка с подписью.
-    d.find_element(By.CSS_SELECTOR, '.talk-attach').click()
-    W(d, 10).until(lambda d: 'отчёт-e2e.txt' in d.find_element(By.CSS_SELECTOR, '.talk-pending').get_attribute('textContent'))
+    attaches = d.find_elements(By.CSS_SELECTOR, '.talk-attach')
+    print('talk attach buttons:', len(attaches), [a.get_attribute('disabled') for a in attaches])
+    d.find_element(By.CSS_SELECTOR, '.talk-compose .talk-attach').click()
+    time.sleep(1.5)
+    print('after attach:', d.execute_script("""
+      const p = document.querySelector('.talk-pending');
+      const notes = [...document.querySelectorAll('.notice, .toast, .talk-error, .login-error')]
+        .map((e) => e.textContent).filter(Boolean).join(' | ');
+      return { pending: p ? p.textContent : null, notices: notes,
+               buttons: [...document.querySelectorAll('.talk-attach')].map((b) => b.disabled) };
+    """))
+    W(d, 15).until(lambda d: 'отчёт-e2e.txt' in d.find_element(By.CSS_SELECTOR, '.talk-pending').get_attribute('textContent'))
     box = d.find_element(By.CSS_SELECTOR, '.talk-compose textarea'); box.send_keys('Логи во вложении'); box.send_keys(Keys.ENTER)
     W(d, 20).until(lambda d: any('Логи во вложении' in m.get_attribute('textContent') and 'отчёт-e2e.txt' in m.get_attribute('textContent') for m in d.find_elements(By.CSS_SELECTOR, '.talk-msg.own')))
     st = nc_mock('GET', '/test/state')
