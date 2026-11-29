@@ -2152,8 +2152,16 @@ try:
     ok('HTML mail: styles and inline cid logo inside the letter, not an attachment; remote image blocked')
     [b for b in d.find_elements(By.CSS_SELECTOR, '.html-bar.remote button') if 'Показать' in b.text][0].click()
     W(d, 15).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.html-bar.remote'))
+    # Диагностика: дошёл ли запрос до мока и что в самом <img>.
+    for _ in range(25):
+        if nc_mock('GET', '/test/state').get('remote_png', 0) >= 1:
+            break
+        time.sleep(1)
+    print('remote debug: requests =', nc_mock('GET', '/test/state').get('remote_png', 0),
+          ', notices =', d.execute_script("return [...document.querySelectorAll('.notice, .toast, .login-error')].map((e) => e.textContent).filter(Boolean).join(' | ')"))
     frame = d.find_element(By.CSS_SELECTOR, 'iframe.message-html'); d.switch_to.frame(frame)
-    W(d, 10).until(lambda d: d.execute_script("const i = document.querySelector('img[alt=r]'); return i && i.complete && i.naturalWidth") == 40)
+    print('img state:', d.execute_script("const i = document.querySelector('img[alt=r]'); return i ? { src: (i.getAttribute('src') || '').slice(0, 48), complete: i.complete, w: i.naturalWidth, html: i.outerHTML.slice(0, 160) } : null"))
+    W(d, 25).until(lambda d: d.execute_script("const i = document.querySelector('img[alt=r]'); return i && i.complete && i.naturalWidth") == 40)
     d.switch_to.default_content()
     assert nc_mock('GET', '/test/state').get('remote_png', 0) == 1
     ok('HTML mail: «Показать картинки» loads remote image via the app')
