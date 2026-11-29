@@ -14,6 +14,9 @@ Xvfb :$N -screen 0 1600x1000x24 >/dev/null 2>&1 &
 XV=$!
 for _ in $(seq 50); do [ -e "/tmp/.X11-unix/X$N" ] && break; sleep 0.1; done
 kill -0 $XV || { echo "Xvfb не запустился на :$N"; exit 1; }
+# Без оконного менеджера окно не получает фокус, а отметка «прочитано» в чате
+# ставится только в сфокусированном окне — поднимаем openbox.
+command -v openbox >/dev/null && { openbox >/dev/null 2>&1 & sleep 1; }
 # Изолированный профиль: тест не трогает настройки и связку ключей пользователя.
 E2E_HOME=$(mktemp -d)
 export XDG_CONFIG_HOME="$E2E_HOME/config" XDG_DATA_HOME="$E2E_HOME/data" XDG_CACHE_HOME="$E2E_HOME/cache"
