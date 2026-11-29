@@ -50,7 +50,7 @@ jobs:
         # selenium — для e2e.py; aiosmtpd — мок SMTP; radicale — тестовый CalDAV/CardDAV.
         # --ignore-installed: в ubuntu-24.04 часть библиотек стоит из Debian, и pip не может
         # их удалить («Cannot uninstall urllib3 … RECORD file not found») — ставим свои поверх.
-        run: sudo python3 -m pip install --break-system-packages --ignore-installed selenium aiosmtpd radicale
+        run: sudo python3 -m pip install --break-system-packages --ignore-installed selenium aiosmtpd radicale pillow
       - name: tauri-driver
         run: |
           command -v tauri-driver >/dev/null || cargo install tauri-driver --locked
