@@ -888,7 +888,9 @@ try:
     W(d, 10).until(lambda d: d.find_elements(By.CSS_SELECTOR, '.talk-msg .sender-avatar.has-image img'))
     ok('talk: room and author avatars loaded from Nextcloud')
     assert not any('reaction' in m for m in msgs); ok('history: mentions and files rendered, reaction events hidden')
-    W(d, 10).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.rail-badge')); ok('chat badge cleared after reading')
+    # Отметка «прочитано» ставится только в сфокусированном окне — в Xvfb фокус надо вернуть.
+    d.execute_script('window.focus()')
+    W(d, 15).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.rail-badge')); ok('chat badge cleared after reading')
 
     # Фото в чате: уменьшенная копия в ленте, просмотр во встроенном окне, сохранение на компьютер.
     W(d, 15).until(lambda d: [i for i in d.find_elements(By.CSS_SELECTOR, '.talk-image img') if (i.get_attribute('src') or '').startswith('data:image/png') and d.execute_script('return arguments[0].naturalWidth', i) == 32])

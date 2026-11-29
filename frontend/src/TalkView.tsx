@@ -260,6 +260,23 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
     if (stickToBottom.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
   }, [messages])
 
+  // Картинки и вложения догружаются после первой отрисовки и удлиняют ленту. Если она была
+  // прижата к низу, держим её там: иначе лента «уезжает», отметка «прочитано» не ставится
+  // и бейдж непрочитанного в рейле не гаснет.
+  useEffect(() => {
+    const el = listRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const keepBottom = () => { if (stickToBottom.current) el.scrollTo({ top: el.scrollHeight }) }
+    const observer = new ResizeObserver(keepBottom)
+    observer.observe(el)
+    if (el.firstElementChild) observer.observe(el.firstElementChild)
+    el.addEventListener('load', keepBottom, true)
+    return () => {
+      observer.disconnect()
+      el.removeEventListener('load', keepBottom, true)
+    }
+  }, [])
+
   useTalkReadMarker(token, readCursor, !loading && Boolean(rooms?.some((r) => r.token === token)), listRef, pollSession, stickToBottom, autoReadSuspended)
 
   // Открытая беседа тоже может содержать ещё не просмотренные сообщения.
