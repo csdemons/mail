@@ -7,6 +7,7 @@ import RichEditor, { type RichEditorHandle } from './RichEditor'
 import NcFilePicker from './NcFilePicker'
 import type { Contact, Draft, Identity, MailTemplate, PickedFile, SignatureSet } from './types'
 import { composeWrap } from './appearance'
+import { loadTrusted, trustAddresses } from './trustedRecipients'
 import { checkRecipients, fillTemplate, newDraftKey, signatureById, signatureHtml, TEMPLATE_VARS, templateValues, type ExternalCheck } from './drafting'
 import { formatWhen, loadSendPrefs, localInputValue, schedulePresets } from './sending'
 import { fileToBase64 } from './mailTools'
@@ -192,6 +193,8 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
   const [askClose, setAskClose] = useState(false)
   const [sigId, setSigId] = useState<string | null>(draft.signatureId ?? null)
   const [extWarn, setExtWarn] = useState<{ check: ExternalCheck; sendAt: Date | null } | null>(null)
+  // «Больше не предупреждать»: адреса из этого письма попадут в доверенные.
+  const [rememberExternal, setRememberExternal] = useState(false)
   const [tplQuery, setTplQuery] = useState('')
   // Отправитель: свой адрес или подключённый ящик («Отправить как» / «от имени» — права даёт сервер).
   const [identities, setIdentities] = useState<Identity[]>([])
@@ -468,7 +471,7 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
     // Внешние получатели: предупредить (вложения, смешанный список, незнакомый домен).
     if (!checked && recipientPolicy) {
       const ownAddress = (/<([^>]+)>/.exec(from)?.[1] ?? from).trim()
-      const check = checkRecipients({ to, cc, ownAddress, internalDomains: recipientPolicy.internalDomains, mode: recipientPolicy.mode, hasAttachments: files.length > 0, knownDomains: await knownDomains() })
+      const check = checkRecipients({ to, cc, ownAddress, internalDomains: recipientPolicy.internalDomains, mode: recipientPolicy.mode, hasAttachments: files.length > 0, knownDomains: await knownDomains(), trusted: loadTrusted() })
       if (check) { setExtWarn({ check, sendAt }); return }
     }
     setBusy(true)
@@ -662,10 +665,19 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
               {extWarn.check.external.map((e) => <li key={e.address}><b>{e.address}</b>{e.isNew && <span className="new-domain">новый домен</span>}</li>)}
             </ul>
             {extWarn.check.reasons.map((r) => <p key={r} className="confirm-text">{r}</p>)}
+            <label className="remember-external">
+              <input type="checkbox" checked={rememberExternal} onChange={(e) => setRememberExternal(e.target.checked)} />
+              <span>Больше не предупреждать о письмах на эти адреса</span>
+            </label>
             <div className="settings-actions">
               <div className="reader-toolbar-spacer" />
               <button className="secondary-button" autoFocus onClick={() => setExtWarn(null)}>Вернуться к письму</button>
-              <button className="primary-button" onClick={() => { const w = extWarn; setExtWarn(null); void submit(null, w.sendAt, true) }}>Отправить</button>
+              <button className="primary-button" onClick={() => {
+                const w = extWarn
+                if (rememberExternal) trustAddresses(w.check.external.map((e) => e.address))
+                setExtWarn(null)
+                void submit(null, w.sendAt, true)
+              }}>Отправить</button>
             </div>
           </div>
         </div>

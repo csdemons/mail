@@ -96,11 +96,14 @@ export interface ExternalCheck {
 export function checkRecipients(opts: {
   to: string; cc: string; ownAddress: string; internalDomains: string[]; mode: 'smart' | 'always' | 'off'
   hasAttachments: boolean; knownDomains: Set<string>
+  /** Адреса, о письмах на которые не предупреждаем (доверенные получатели). */
+  trusted?: string[]
 }): ExternalCheck | null {
   if (opts.mode === 'off') return null
   const own = opts.internalDomains.length ? opts.internalDomains : [domainOf(opts.ownAddress.toLowerCase())].filter(Boolean)
   const all = [...addressList(opts.to), ...addressList(opts.cc)]
-  const ext = all.filter((a) => !own.some((d) => within(domainOf(a), d)))
+  const trusted = new Set((opts.trusted ?? []).map((a) => a.trim().toLowerCase()))
+  const ext = all.filter((a) => !trusted.has(a) && !own.some((d) => within(domainOf(a), d)))
   if (ext.length === 0) return null
   const external = [...new Set(ext)].map((address) => {
     const domain = domainOf(address)
