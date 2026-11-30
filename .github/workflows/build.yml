@@ -167,9 +167,7 @@ jobs:
   bundle-macos:
     name: Bundle (macos)
     needs: check
-    # macos-15 в ноябре 2026 не выделялся (job отменялся через 15 минут без шагов);
-    # macos-14 — отдельный пул, он доступен стабильнее.
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
