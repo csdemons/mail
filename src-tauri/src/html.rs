@@ -204,7 +204,7 @@ const MAX_REDIRECTS: usize = 3;
 /// Проверяет адрес и разрешает имя: все IP должны быть публичными. Возвращает
 /// адрес, к которому подключаться (имя закрепляется за ним — повторное
 /// DNS-разрешение не подменит его на внутренний, DNS rebinding).
-pub async fn resolve_public(url: &url::Url, allow_local: bool, policy: &crate::policy::Policy) -> Option<std::net::SocketAddr> {
+pub async fn resolve_public(url: &url::Url, allow_local: bool, policy: &crate::policy::Policy) -> Option<Vec<std::net::SocketAddr>> {
     if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
         return None;
     }
@@ -222,7 +222,14 @@ pub async fn resolve_public(url: &url::Url, allow_local: bool, policy: &crate::p
     if addrs.is_empty() || (!allow_local && addrs.iter().any(|a| !is_public_ip(a.ip()) || policy.is_internal(a.ip()))) {
         return None;
     }
-    addrs.into_iter().next()
+    Some(ipv4_first(addrs))
+}
+
+/// Сначала IPv4, потом IPv6: у localhost DNS часто отдаёт ::1 первым, а сервер слушает
+/// только IPv4 — тогда запрос уходит «в никуда» и картинка не загружается.
+fn ipv4_first(mut addrs: Vec<std::net::SocketAddr>) -> Vec<std::net::SocketAddr> {
+    addrs.sort_by_key(|a| !a.is_ipv4());
+    addrs
 }
 
 /// Забрать `n` байт из общего бюджета письма — атомарно (compare-and-swap: проверка
@@ -242,20 +249,28 @@ fn take_budget(budget: &std::sync::atomic::AtomicUsize, n: usize) -> bool {
 async fn fetch_one(url: String, allow_local: bool, policy: std::sync::Arc<crate::policy::Policy>, budget: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> Option<(String, String)> {
     let mut current = url::Url::parse(&url).ok()?;
     for _ in 0..=MAX_REDIRECTS {
-        let addr = resolve_public(&current, allow_local, &policy).await?;
+        let addrs = resolve_public(&current, allow_local, &policy).await?;
         let host = current.host_str()?.trim_start_matches('[').trim_end_matches(']').to_string();
         // Свой клиент на каждый шаг, без автоматических перенаправлений и cookie.
         // «direct»: имя закреплено за проверенным адресом (защита от DNS rebinding), без прокси.
         // «proxy»: через системный/корпоративный прокси — фильтрация и журнал на нём.
-        let mut builder = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(15))
-            .connect_timeout(std::time::Duration::from_secs(8))
-            .redirect(reqwest::redirect::Policy::none());
-        if policy.remote_images != crate::policy::RemoteImages::Proxy {
-            builder = builder.no_proxy().resolve(&host, addr);
+        let mut resp = None;
+        for addr in addrs {
+            let mut builder = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(15))
+                .connect_timeout(std::time::Duration::from_secs(8))
+                .redirect(reqwest::redirect::Policy::none());
+            if policy.remote_images != crate::policy::RemoteImages::Proxy {
+                builder = builder.no_proxy().resolve(&host, addr);
+            }
+            let client = builder.build().ok()?;
+            match client.get(current.clone()).send().await {
+                Ok(r) => { resp = Some(r); break }
+                // Адрес не ответил (например, IPv6 у сервера нет) — пробуем следующий.
+                Err(_) => continue,
+            }
         }
-        let client = builder.build().ok()?;
-        let mut resp = client.get(current.clone()).send().await.ok()?;
+        let mut resp = resp?;
         if resp.status().is_redirection() {
             let loc = resp.headers().get(reqwest::header::LOCATION)?.to_str().ok()?;
             current = current.join(loc).ok()?;
@@ -309,6 +324,14 @@ pub async fn fetch_remote(urls: &[String], allow_local: bool, policy: &crate::po
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ipv4_addresses_are_tried_first() {
+        let v6 = "[::1]:8443".parse().expect("v6");
+        let v4 = "127.0.0.1:8443".parse().expect("v4");
+        assert_eq!(super::ipv4_first(vec![v6, v4]), vec![v4, v6]);
+        assert_eq!(super::ipv4_first(vec![v6]), vec![v6]);
+    }
 
     #[test]
     fn only_passive_image_types_are_embedded() {

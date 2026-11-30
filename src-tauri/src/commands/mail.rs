@@ -300,20 +300,22 @@ pub async fn unsubscribe(state: State<'_, AppState>, folder: String, uid: u32) -
         let host = url.host_str().unwrap_or_default().trim_start_matches('[').trim_end_matches(']').to_string();
         // E2E: сервер рассылки — мок на localhost (в релизе только публичные адреса).
         let allow_local = cfg!(debug_assertions) && std::env::var_os("RRCKI_E2E_ALLOW_LOCAL_IMAGES").is_some();
-        if let Some(addr) = crate::html::resolve_public(&url, allow_local, &policy).await {
-            let mut b = reqwest::Client::builder().timeout(Duration::from_secs(20)).redirect(reqwest::redirect::Policy::none());
-            if policy.remote_images != crate::policy::RemoteImages::Proxy {
-                b = b.no_proxy().resolve(&host, addr);
-            }
-            let client = b.build().map_err(|e| AppError::Other(e.to_string()))?;
-            let resp = client
-                .post(url.clone())
-                .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body("List-Unsubscribe=One-Click")
-                .send()
-                .await;
-            if resp.as_ref().is_ok_and(|r| r.status().is_success() || r.status().is_redirection()) {
-                return Ok(UnsubscribeResult { done: true, open_url: None, how: "запросом на сервер рассылки".into() });
+        if let Some(addrs) = crate::html::resolve_public(&url, allow_local, &policy).await {
+            for addr in addrs {
+                let mut b = reqwest::Client::builder().timeout(Duration::from_secs(20)).redirect(reqwest::redirect::Policy::none());
+                if policy.remote_images != crate::policy::RemoteImages::Proxy {
+                    b = b.no_proxy().resolve(&host, addr);
+                }
+                let client = b.build().map_err(|e| AppError::Other(e.to_string()))?;
+                let resp = client
+                    .post(url.clone())
+                    .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                    .body("List-Unsubscribe=One-Click")
+                    .send()
+                    .await;
+                if resp.as_ref().is_ok_and(|r| r.status().is_success() || r.status().is_redirection()) {
+                    return Ok(UnsubscribeResult { done: true, open_url: None, how: "запросом на сервер рассылки".into() });
+                }
             }
         }
     }
