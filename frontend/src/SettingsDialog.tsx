@@ -1,5 +1,5 @@
 import { X, Mail, ShieldCheck, ListFilter, Stethoscope, Download, LogOut, Copy } from 'lucide-react'
-import { MailboxesSettings, SignaturesSettings, SendingSettings, CategoriesSettings, DesktopSettings, OfflineSettings } from './MailSettings'
+import { MailboxesSettings, SignaturesSettings, SendingSettings, TrustedRecipientsSettings, CategoriesSettings, DesktopSettings, OfflineSettings } from './MailSettings'
 import NcConnect from './NcConnect'
 import { notify, type NotifyPrefs } from './notifications'
 import AppearanceSettings from './AppearanceSettings'
@@ -81,6 +81,7 @@ export default function SettingsDialog({ setShowSettings, myAddress, account, pr
         <AppearanceSettings />
         <SignaturesSettings set={sigs} onSaved={(set, msg) => { setSigs(set); setNotice(msg) }} />
         <SendingSettings />
+        <TrustedRecipientsSettings />
         <CategoriesSettings categories={categories} onSaved={(list, msg) => { setCategories(list); setNotice(msg) }} />
         <DesktopSettings onNotice={setNotice} />
         <OfflineSettings onNotice={setNotice} />

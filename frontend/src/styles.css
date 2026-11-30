@@ -1871,3 +1871,12 @@ button, .module, .message-row, .filter-chip, .text-button, .icon-button,
 .login-diag-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
 .login-diag-fields input, .login-diag-fields select { height: 32px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: inherit; padding: 0 8px; font-size: 13px; }
 @media (max-width: 560px) { .login-diag-fields { grid-template-columns: 1fr 1fr; } }
+
+
+/* Доверенные получатели: список в настройках и галочка в предупреждении о внешних адресах. */
+.trusted-add { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.trusted-add input { flex: 1; height: 32px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: inherit; padding: 0 8px; font-size: 13px; }
+.trusted-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.trusted-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-sm); font-size: 13px; }
+.remember-external { display: flex; align-items: center; gap: 8px; margin: 10px 0 2px; font-size: 13px; color: var(--muted); }
+.remember-external input { width: 15px; height: 15px; }

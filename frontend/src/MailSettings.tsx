@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { HardDrive, Inbox, MonitorSmartphone, PenLine, Plus, RefreshCw, Send, Tag, Trash2, X } from 'lucide-react'
 import { nextCategoryKeyword } from './mailExtras'
 import { loadSendPrefs, saveSendPrefs, type SendPrefs } from './sending'
+import { bareAddress, forgetAddress, loadTrusted, trustAddresses } from './trustedRecipients'
 
 import { api, errorText } from './api'
 import type { Category, DesktopPrefs, MailboxSet, OfflineStatus, Signature, SignatureSet } from './types'
@@ -349,5 +350,57 @@ export function CategoriesSettings({ categories, onSaved }: { categories: Catego
         <button className="secondary-button" disabled={busy || !changed || list.some((c) => !c.name.trim())} onClick={() => void save()}>Сохранить категории</button>
       </div>
     </div>
+  )
+}
+
+
+/** Доверенные внешние получатели: к таким адресам предупреждение не показывается. */
+export function TrustedRecipientsSettings() {
+  const [list, setList] = useState<string[]>(() => loadTrusted())
+  const [value, setValue] = useState('')
+  const [error, setError] = useState('')
+
+  function add() {
+    const address = bareAddress(value)
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+      setError('Нужен адрес почты, например sidorov@yandex.ru')
+      return
+    }
+    setList(trustAddresses([address]))
+    setValue('')
+    setError('')
+  }
+
+  return (
+    <section className="settings-section" aria-label="Доверенные получатели">
+      <h3><Send size={15} /> Доверенные получатели</h3>
+      <p className="settings-hint">
+        Письма на эти адреса уходят без предупреждения «письмо за пределы организации». Добавить адрес
+        можно здесь или галочкой в самом предупреждении. Список хранится на этом компьютере.
+      </p>
+      <div className="trusted-add">
+        <input
+          value={value}
+          onChange={(e) => { setValue(e.target.value); setError('') }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }}
+          placeholder="sidorov@yandex.ru"
+          aria-label="Адрес доверенного получателя"
+        />
+        <button type="button" className="secondary-button" onClick={add}><Plus size={14} /> Добавить</button>
+      </div>
+      {error && <div className="settings-error" role="alert">{error}</div>}
+      {list.length === 0
+        ? <p className="settings-hint">Пока никого нет — все внешние адреса будут спрашивать подтверждение.</p>
+        : (
+          <ul className="trusted-list">
+            {list.map((address) => (
+              <li key={address}>
+                <span>{address}</span>
+                <button type="button" className="text-button" onClick={() => setList(forgetAddress(address))}><Trash2 size={14} /> Убрать</button>
+              </li>
+            ))}
+          </ul>
+        )}
+    </section>
   )
 }
