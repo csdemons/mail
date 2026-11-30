@@ -617,14 +617,23 @@ try:
     col_titles = lambda i: [c.find_element(By.CSS_SELECTOR, '.deck-card-title').get_attribute('textContent').strip() for c in d.find_elements(By.CSS_SELECTOR, '.deck-column')[i].find_elements(By.CSS_SELECTOR, '.deck-card')]
     stack_order = lambda sid: [c['title'] for c in sorted([c for c in nc_mock('GET', '/test/state')['cards'] if c['stackId'] == sid and not c.get('archived')], key=lambda c: c['order'])]
     assert col_titles(1)[-1] == 'Проверить резервные копии' and len(col_titles(1)) >= 2, col_titles(1)
-    top = d.find_elements(By.CSS_SELECTOR, '.deck-column')[1].find_elements(By.CSS_SELECTOR, '.deck-card')[0]
-    drag_card('Проверить резервные копии', top, -top.size['height'] // 2 + 4)
-    W(d, 20).until(lambda d: stack_order(11)[0] == 'Проверить резервные копии')
+    def drag_to_top(title, check, tries=2):
+        # Pointer-события WebDriver иногда «промахиваются» мимо верхней карточки:
+        # повторяем перетаскивание, а при повторной неудаче печатаем фактический порядок.
+        for attempt in range(tries):
+            top = d.find_elements(By.CSS_SELECTOR, '.deck-column')[1].find_elements(By.CSS_SELECTOR, '.deck-card')[0]
+            drag_card(title, top, -top.size['height'] // 2 + 4)
+            try:
+                W(d, 20).until(check)
+                return
+            except TimeoutException:
+                if attempt == tries - 1:
+                    print('deck drag debug:', {'server': stack_order(11), 'column': col_titles(1)})
+                    raise
+    drag_to_top('Проверить резервные копии', lambda d: stack_order(11)[0] == 'Проверить резервные копии')
     W(d, 20).until(lambda d: col_titles(1)[0] == 'Проверить резервные копии')
     moved = col_titles(0)[-1]
-    top = d.find_elements(By.CSS_SELECTOR, '.deck-column')[1].find_elements(By.CSS_SELECTOR, '.deck-card')[0]
-    drag_card(moved, top, -top.size['height'] // 2 + 4)
-    W(d, 20).until(lambda d: stack_order(11)[:2] == [moved, 'Проверить резервные копии'])
+    drag_to_top(moved, lambda d: stack_order(11)[:2] == [moved, 'Проверить резервные копии'])
     W(d, 20).until(lambda d: col_titles(1)[:2] == [moved, 'Проверить резервные копии'] and moved not in col_titles(0))
     # и обратно в свою колонку — дальше тесты ждут её там
     drag_card(moved, d.find_elements(By.CSS_SELECTOR, '.deck-column')[0].find_element(By.TAG_NAME, 'header'), 0)
