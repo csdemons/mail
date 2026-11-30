@@ -525,7 +525,7 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
         onDrop={(e) => { if (module === 'mail' && !draft && e.dataTransfer.files.length > 0) { e.preventDefault(); void dropToNewMail(e.dataTransfer.files) } else setFileOver(false) }}
       >
         {fileOver && <div className="drop-hint" aria-hidden="true"><Paperclip size={22} /> Отпустите — файлы будут вложены в новое письмо</div>}
-        <ModuleRail {...{ module, setModule, chatUnread }} />
+        <ModuleRail {...{ module, setModule, mailUnread: inboxUnseen + othersUnseen, chatUnread }} />
 
         {module === 'calendar' && <CalendarView onNotice={setNotice} focus={eventFocus} />}
         {module === 'counterparty' && <CounterpartyView domain={cpDomain} onDomain={setCpDomain} onCompose={composeTo} onNotice={setNotice} onOpen={openFound}
