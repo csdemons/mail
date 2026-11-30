@@ -1,4 +1,5 @@
 import { Mail, CalendarDays, ContactRound, Handshake, FileText, MessageCircle, Cloud, type LucideIcon } from 'lucide-react'
+import { railBadge } from './railBadges'
 import type { ModuleName } from './viewContext'
 
 /** Панель разделов слева — только значки: подпись видна в подсказке, чтобы полоса
@@ -6,6 +7,8 @@ import type { ModuleName } from './viewContext'
 export interface ModuleRailProps {
   module: ModuleName
   setModule: React.Dispatch<React.SetStateAction<ModuleName>>
+  /** Непрочитанные «Входящие» всех учётных записей — счётчик на значке почты. */
+  mailUnread: number
   /** Непрочитанные сообщения чата — счётчик на значке. */
   chatUnread: number
 }
@@ -23,22 +26,23 @@ const ITEMS: Record<ModuleName, { label: string; icon: LucideIcon }> = {
 /** Порядок значков: почта первой, файлы последними. */
 const ORDER: ModuleName[] = ['mail', 'calendar', 'contacts', 'counterparty', 'deck', 'chat', 'files']
 
-export default function ModuleRail({ module, setModule, chatUnread }: ModuleRailProps) {
+export default function ModuleRail({ module, setModule, mailUnread, chatUnread }: ModuleRailProps) {
   return (
     <nav className="module-rail" aria-label="Модули">
       {ORDER.map((id) => {
         const { label, icon: Icon } = ITEMS[id]
+        const badge = railBadge(id, { mail: mailUnread, chat: chatUnread })
         return (
           <button
             key={id}
             className={`module ${module === id ? 'active' : ''}`}
             onClick={() => setModule(id)}
-            title={label}
-            aria-label={label}
+            title={badge > 0 ? `${label} — непрочитанных: ${badge}` : label}
+            aria-label={badge > 0 ? `${label}, непрочитанных: ${badge}` : label}
             aria-current={module === id ? 'page' : undefined}
           >
             <Icon size={22} strokeWidth={1.75} aria-hidden="true" />
-            {id === 'chat' && chatUnread > 0 && <b className="rail-badge">{chatUnread}</b>}
+            {badge > 0 && <b className="rail-badge">{badge}</b>}
           </button>
         )
       })}
