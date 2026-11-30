@@ -1259,7 +1259,10 @@ try:
         d.execute_script("const r = arguments[0].getBoundingClientRect(); arguments[0].dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 10}))", el)
         return wait(d, '.ctx-menu')
     def ctx_pick(label):
-        [b for b in d.find_elements(By.CSS_SELECTOR, '.ctx-menu .ctx-item') if b.text.strip() == label][0].click()
+        # Меню открывается раньше, чем в нём появляются пункты: ждём нужный, а не ищем сразу.
+        item = W(d, 8).until(lambda d: next(
+            (b for b in d.find_elements(By.CSS_SELECTOR, '.ctx-menu .ctx-item') if b.text.strip() == label), None))
+        item.click()
         W(d, 5).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.ctx-menu'))
     prevented = d.execute_script("const e = new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 20, clientY: 300}); document.querySelector('.module-rail').dispatchEvent(e); return e.defaultPrevented")
     assert prevented and not d.find_elements(By.CSS_SELECTOR, '.ctx-menu'), 'default web menu must be suppressed'
