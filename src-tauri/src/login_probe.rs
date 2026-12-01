@@ -56,7 +56,19 @@ fn title(mode: &str) -> &'static str {
 }
 
 /// Чистое объяснение по результатам двух рукопожатий — проверяется тестами.
-pub(crate) fn verdict(system_ok: bool, bundled_ok: bool) -> &'static str {
+/// Системная TLS-библиотека не смогла разобрать сертификат сервера: обычно это
+/// ГОСТ-сертификат (ГОСТ TLS) — такие ключи не поддерживают SecureTransport/Schannel/OpenSSL.
+pub(crate) fn is_cert_format_error(message: &str) -> bool {
+    let m = message.to_ascii_lowercase();
+    ["bad certificate format", "unknown format", "unsupported certificate", "wrong certificate"]
+        .iter()
+        .any(|needle| m.contains(needle))
+}
+
+pub(crate) fn verdict(system_ok: bool, bundled_ok: bool, format_issue: bool) -> &'static str {
+    if format_issue {
+        return "Сертификат сервера не читается TLS-библиотекой системы — это не про доверие, и установка корней не поможет. Частые причины: ГОСТ-сертификат (ГОСТ TLS) либо нестандартное кодирование полей имени в сертификате. Пришлите отчёт диагностики и вывод «openssl s_client -showcerts» — по коду ошибки и цепочке видно точную причину.";
+    }
     match (system_ok, bundled_ok) {
         (true, true) => "Доверие в порядке: сервер подписан УЦ из вшитого набора. Если вход не проходит — проверьте логин, пароль и имя сервера.",
         (true, false) => "Сервер подписан другим УЦ (публичным или корпоративным, установленным в системе). Вшитых корней недостаточно: если это внутренний УЦ организации, добавьте его файлом extra-ca.pem (см. руководство администратора).",
@@ -73,7 +85,9 @@ fn line(out: &mut String, text: impl AsRef<str>) {
 fn tls_attempt(host: &str, addr: SocketAddr, connector: &native_tls::TlsConnector) -> std::result::Result<native_tls::TlsStream<TcpStream>, String> {
     let tcp = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).map_err(|e| format!("TCP: {e}"))?;
     tcp.set_read_timeout(Some(READ_TIMEOUT)).ok();
-    connector.connect(host, tcp).map_err(|e| e.to_string())
+    // Debug содержит код ошибки (на macOS — OSStatus): по нему видно, это разбор
+    // сертификата, имя хоста, срок или что-то ещё.
+    connector.connect(host, tcp).map_err(|e| format!("{e} [{e:?}]"))
 }
 
 /// Сведения о сертификате сервера: кому выдан, кем, на какой срок и какие имена.
@@ -221,6 +235,11 @@ fn probe_blocking(host: &str, port: u16, mode: &str) -> String {
     let bundled_res = tls_attempt(host, addr, &bundled);
     let system_ok = strict_res.is_ok();
     let bundled_ok = bundled_res.is_ok();
+    // Обе попытки не смогли разобрать сам сертификат — это не про доверие.
+    let format_issue = match (&strict_res, &bundled_res) {
+        (Err(a), Err(b)) => is_cert_format_error(a) && is_cert_format_error(b),
+        _ => false,
+    };
     match &strict_res {
         Ok(_) => line(&mut out, "TLS (системные + вшитые корни): ok"),
         Err(e) => line(&mut out, format!("TLS (системные + вшитые корни): ошибка — {e}")),
@@ -228,6 +247,10 @@ fn probe_blocking(host: &str, port: u16, mode: &str) -> String {
     match &bundled_res {
         Ok(_) => line(&mut out, "TLS (только вшитые корни): ok"),
         Err(e) => line(&mut out, format!("TLS (только вшитые корни): ошибка — {e}")),
+    }
+
+    if format_issue {
+        line(&mut out, "Примечание: TLS-библиотека не смогла прочитать сертификат сервера. Это не про доверие к УЦ: добавление корня не помогает. Причина — формат сертификата (ГОСТ или нестандартная кодировка полей имени).");
     }
 
     // 5. Приветствие протокола (если рукопожатие прошло).
@@ -238,14 +261,18 @@ fn probe_blocking(host: &str, port: u16, mode: &str) -> String {
     }
 
     // 6. Отпечаток сертификата — полезен поддержке.
-    if let Some(lines) = cert_report(host, addr) {
-        for text in lines {
-            line(&mut out, text);
+    match cert_report(host, addr) {
+        Some(lines) => {
+            for text in lines {
+                line(&mut out, text);
+            }
         }
+        None if format_issue => line(&mut out, "Отпечаток недоступен: сертификат сервера не читается TLS-библиотекой."),
+        None => {}
     }
 
     line(&mut out, "");
-    line(&mut out, format!("Вывод: {}", verdict(system_ok, bundled_ok)));
+    line(&mut out, format!("Вывод: {}", verdict(system_ok, bundled_ok, format_issue)));
     out
 }
 
@@ -298,10 +325,22 @@ mod tests {
 
     #[test]
     fn verdicts_explain_all_four_cases() {
-        assert!(verdict(true, true).contains("вшитого набора"));
-        assert!(verdict(true, false).contains("extra-ca.pem"));
-        assert!(verdict(false, true).contains("0.47.0"));
-        assert!(verdict(false, false).contains("отпечаток"));
+        assert!(verdict(true, true, false).contains("вшитого набора"));
+        assert!(verdict(true, false, false).contains("extra-ca.pem"));
+        assert!(verdict(false, true, false).contains("0.47.0"));
+        assert!(verdict(false, false, false).contains("отпечаток"));
+    }
+
+    #[test]
+    fn unreadable_certificate_is_explained() {
+        assert!(is_cert_format_error("bad certificate format"));
+        assert!(is_cert_format_error("Unknown format in import."));
+        assert!(!is_cert_format_error("certificate has expired"));
+
+        let text = verdict(false, false, true);
+        assert!(text.contains("не про доверие"), "{text}");
+        assert!(text.contains("openssl"), "{text}");
+        assert!(!text.contains("отпечаток"), "{text}");
     }
 
     fn make_cert(days: i64, cn: &str) -> Vec<u8> {
