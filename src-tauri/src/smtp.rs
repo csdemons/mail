@@ -38,9 +38,21 @@ pub struct Outgoing {
 }
 
 fn parse_mailbox(raw: &str) -> Result<Mailbox> {
-    raw.trim()
-        .parse::<Mailbox>()
-        .map_err(|_| AppError::Other(format!("Некорректный адрес: «{}»", raw.trim())))
+    let text = raw.trim();
+    // Разбираем «Имя <адрес>» сами: строгий разбор lettre спотыкается о круглые скобки,
+    // точки и другие допустимые символы в отображаемом имени — например,
+    // «Имя Отчество (Приёмная) <user@example.ru>» считалось некорректным адресом.
+    let (name, address) = match (text.find('<'), text.rfind('>')) {
+        (Some(open), Some(close)) if close > open + 1 => {
+            let name = text[..open].trim().trim_matches('"').trim();
+            (Some(name.to_string()).filter(|n| !n.is_empty()), text[open + 1..close].trim())
+        }
+        _ => (None, text),
+    };
+    let email = address
+        .parse::<lettre::Address>()
+        .map_err(|_| AppError::Other(format!("Некорректный адрес: «{raw}»")))?;
+    Ok(Mailbox::new(name, email))
 }
 
 /// Разбивает строку адресов «a@b.ru, Имя <c@d.ru>; e@f.ru».
@@ -49,8 +61,19 @@ pub fn split_addresses(raw: &str) -> Vec<String> {
     let mut cur = String::new();
     let mut in_angle = false;
     let mut in_quotes = false;
+    // Скобки в отображаемом имени — комментарий RFC 5322; запятая внутри них
+    // не разделяет адресатов («Имя (приёмная, каб. 5) <a@b.ru>»).
+    let mut parens = 0usize;
     for ch in raw.chars() {
         match ch {
+            '(' if !in_quotes && !in_angle => {
+                parens += 1;
+                cur.push(ch);
+            }
+            ')' if !in_quotes && !in_angle && parens > 0 => {
+                parens -= 1;
+                cur.push(ch);
+            }
             '"' => {
                 in_quotes = !in_quotes;
                 cur.push(ch);
@@ -63,7 +86,7 @@ pub fn split_addresses(raw: &str) -> Vec<String> {
                 in_angle = false;
                 cur.push(ch);
             }
-            ',' | ';' if !in_angle && !in_quotes => {
+            ',' | ';' if !in_angle && !in_quotes && parens == 0 => {
                 if !cur.trim().is_empty() {
                     out.push(cur.trim().to_string());
                 }
@@ -392,6 +415,74 @@ mod tests {
             split_addresses("a@b.ru, \"Иванов, Иван\" <ivanov@inst.test>; c@d.ru ,"),
             vec!["a@b.ru", "\"Иванов, Иван\" <ivanov@inst.test>", "c@d.ru"]
         );
+    }
+
+    #[test]
+    fn comma_inside_comment_does_not_split_recipients() {
+        assert_eq!(
+            split_addresses("Имя (приёмная, каб. 5) <user@example.ru>, second@example.ru"),
+            vec!["Имя (приёмная, каб. 5) <user@example.ru>", "second@example.ru"]
+        );
+    }
+
+    #[test]
+    fn accepts_parentheses_and_dots_in_display_name() {
+        let m = parse_mailbox("Имя Отчество (Приёмная) <user@example.ru>").expect("адрес должен разбираться");
+        assert_eq!(m.name.as_deref(), Some("Имя Отчество (Приёмная)"));
+        assert_eq!(format!("{}", m.email), "user@example.ru");
+    }
+
+    #[test]
+    fn accepts_quoted_display_name_with_comma() {
+        let m = parse_mailbox("\"Имя, Отчество\" <user@example.ru>").expect("адрес должен разбираться");
+        assert_eq!(m.name.as_deref(), Some("Имя, Отчество"));
+        assert_eq!(format!("{}", m.email), "user@example.ru");
+    }
+
+    #[test]
+    fn plain_address_has_no_name() {
+        let m = parse_mailbox("user@example.ru").expect("адрес должен разбираться");
+        assert_eq!(m.name, None);
+        assert_eq!(format!("{}", m.email), "user@example.ru");
+    }
+
+    #[test]
+    fn encoded_header_keeps_display_name_intact() {
+        // Имя с скобками должно уходить закодированным словом (RFC 2047): тогда скобки
+        // не читаются как комментарий, а получатель видит имя как есть.
+        use base64::Engine as _;
+        let out = |to: &str| Outgoing {
+            from_name: None,
+            from_address: "me@inst.test".into(),
+            to: vec![to.into()],
+            cc: vec![],
+            subject: "Тема".into(),
+            body: "Текст".into(),
+            html: None,
+            in_reply_to: None,
+            references: None,
+            read_receipt: false,
+            extra_headers: vec![],
+            attachments: vec![],
+        };
+        let decode = |text: &str| -> String {
+            let line = text.lines().find(|l| l.starts_with("To: ")).expect("To");
+            let word = line["To: ".len()..].split_whitespace().next().expect("слово");
+            let b64 = word.trim_start_matches("=?utf-8?b?").trim_end_matches("?=");
+            let bytes = base64::engine::general_purpose::STANDARD.decode(b64).expect("base64");
+            String::from_utf8(bytes).expect("utf8")
+        };
+        for name in ["Reception (desk)", "Имя (Приёмная)"] {
+            let msg = build(out(&format!("{name} <user@example.ru>"))).expect("сборка");
+            let text = String::from_utf8_lossy(&msg.formatted()).to_string();
+            assert_eq!(decode(&text), name, "{text}");
+        }
+    }
+
+    #[test]
+    fn broken_address_is_still_rejected() {
+        assert!(parse_mailbox("Имя <не-адрес>").is_err());
+        assert!(parse_mailbox("").is_err());
     }
 
     #[test]
