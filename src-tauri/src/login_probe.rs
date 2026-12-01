@@ -67,7 +67,7 @@ pub(crate) fn is_cert_format_error(message: &str) -> bool {
 
 pub(crate) fn verdict(system_ok: bool, bundled_ok: bool, format_issue: bool) -> &'static str {
     if format_issue {
-        return "Сертификат сервера не читается системной TLS-библиотекой — обычно это ГОСТ-сертификат (ГОСТ TLS). Такая сборка ГОСТ не поддерживает, и установка корней не поможет: нужен сервер с RSA-сертификатом для этого клиента либо отдельная сборка с ГОСТ-провайдером.";
+        return "Сертификат сервера не читается TLS-библиотекой системы — это не про доверие, и установка корней не поможет. Частые причины: ГОСТ-сертификат (ГОСТ TLS) либо нестандартное кодирование полей имени в сертификате. Пришлите отчёт диагностики и вывод «openssl s_client -showcerts» — по коду ошибки и цепочке видно точную причину.";
     }
     match (system_ok, bundled_ok) {
         (true, true) => "Доверие в порядке: сервер подписан УЦ из вшитого набора. Если вход не проходит — проверьте логин, пароль и имя сервера.",
@@ -85,7 +85,9 @@ fn line(out: &mut String, text: impl AsRef<str>) {
 fn tls_attempt(host: &str, addr: SocketAddr, connector: &native_tls::TlsConnector) -> std::result::Result<native_tls::TlsStream<TcpStream>, String> {
     let tcp = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).map_err(|e| format!("TCP: {e}"))?;
     tcp.set_read_timeout(Some(READ_TIMEOUT)).ok();
-    connector.connect(host, tcp).map_err(|e| e.to_string())
+    // Debug содержит код ошибки (на macOS — OSStatus): по нему видно, это разбор
+    // сертификата, имя хоста, срок или что-то ещё.
+    connector.connect(host, tcp).map_err(|e| format!("{e} [{e:?}]"))
 }
 
 /// Сведения о сертификате сервера: кому выдан, кем, на какой срок и какие имена.
@@ -248,7 +250,7 @@ fn probe_blocking(host: &str, port: u16, mode: &str) -> String {
     }
 
     if format_issue {
-        line(&mut out, "Примечание: TLS-библиотека не смогла прочитать сертификат сервера. На macOS это типично для ГОСТ-сертификатов (ГОСТ TLS): такие ключи не поддерживаются, и добавление корня не помогает.");
+        line(&mut out, "Примечание: TLS-библиотека не смогла прочитать сертификат сервера. Это не про доверие к УЦ: добавление корня не помогает. Причина — формат сертификата (ГОСТ или нестандартная кодировка полей имени).");
     }
 
     // 5. Приветствие протокола (если рукопожатие прошло).
@@ -265,7 +267,7 @@ fn probe_blocking(host: &str, port: u16, mode: &str) -> String {
                 line(&mut out, text);
             }
         }
-        None if format_issue => line(&mut out, "Отпечаток недоступен: сертификат сервера не читается системной TLS-библиотекой."),
+        None if format_issue => line(&mut out, "Отпечаток недоступен: сертификат сервера не читается TLS-библиотекой."),
         None => {}
     }
 
@@ -330,13 +332,14 @@ mod tests {
     }
 
     #[test]
-    fn unreadable_certificate_is_reported_as_gost() {
+    fn unreadable_certificate_is_explained() {
         assert!(is_cert_format_error("bad certificate format"));
         assert!(is_cert_format_error("Unknown format in import."));
         assert!(!is_cert_format_error("certificate has expired"));
 
         let text = verdict(false, false, true);
-        assert!(text.contains("ГОСТ"), "{text}");
+        assert!(text.contains("не про доверие"), "{text}");
+        assert!(text.contains("openssl"), "{text}");
         assert!(!text.contains("отпечаток"), "{text}");
     }
 
