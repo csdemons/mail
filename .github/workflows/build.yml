@@ -190,6 +190,10 @@ jobs:
         timeout-minutes: 20
         working-directory: src-tauri
         run: cargo test --lib
+      - name: Системный TLS macOS (доверие включено, публичный корень)
+        timeout-minutes: 10
+        working-directory: src-tauri
+        run: cargo test --lib tls::tests::system_roots_trust_public_host -- --ignored
       # Подпись Developer ID и нотаризация Apple — если в секретах среды есть сертификат
       # (APPLE_CERTIFICATE — .p12 в base64, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
       # APPLE_ID, APPLE_PASSWORD — пароль приложения, APPLE_TEAM_ID); иначе подпись ad-hoc.

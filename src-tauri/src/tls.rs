@@ -367,4 +367,16 @@ mod tests {
         tcp.set_read_timeout(Some(Duration::from_secs(20))).ok();
         connector.connect(host, tcp).expect("TLS по вшитым корням");
     }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    #[ignore = "нужен сетевой доступ; запускается отдельным шагом в macOS CI"]
+    fn system_roots_trust_public_host_without_disabling_checks() {
+        // Системный путь macOS (SecureTransport) с включённой проверкой доверия:
+        // никаких danger_accept_invalid_certs и отключения встроенных корней.
+        let connector = native_tls::TlsConnector::builder().build().expect("connector");
+        let tcp = std::net::TcpStream::connect(("github.com", 443)).expect("TCP");
+        tcp.set_read_timeout(Some(Duration::from_secs(20))).ok();
+        connector.connect("github.com", tcp).expect("системное доверие macOS к публичному корню");
+    }
 }
