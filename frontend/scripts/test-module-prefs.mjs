@@ -1,0 +1,55 @@
+// Разделы: обязательные включены всегда, необязательные (задачи, чат, файлы) —
+// по настройке; отключённые не попадают в рейл, но обязательные не теряются.
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import ts from 'typescript'
+
+class Store {
+  constructor() { this.map = new Map() }
+  getItem(key) { return this.map.has(key) ? this.map.get(key) : null }
+  setItem(key, value) { this.map.set(key, String(value)) }
+}
+globalThis.localStorage = new Store()
+
+const source = await readFile(new URL('../src/modulePrefs.ts', import.meta.url), 'utf8')
+const code = ts.transpileModule(source, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+  fileName: 'modulePrefs.ts',
+}).outputText
+const mod = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
+const { ALL_ENABLED, enabledModules, loadModulePrefs, moduleEnabled, saveModulePrefs } = mod
+
+test('по умолчанию включены все разделы', () => {
+  globalThis.localStorage = new Store()
+  assert.deepEqual(loadModulePrefs(), ALL_ENABLED)
+  assert.deepEqual(enabledModules(ALL_ENABLED), ['mail', 'calendar', 'contacts', 'counterparty', 'deck', 'chat', 'files'])
+})
+
+test('отключённые необязательные исчезают из рейла, обязательные остаются', () => {
+  const prefs = { deck: false, chat: false, files: true }
+  assert.deepEqual(enabledModules(prefs), ['mail', 'calendar', 'contacts', 'counterparty', 'files'])
+})
+
+test('обязательные нельзя отключить', () => {
+  const prefs = { deck: false, chat: false, files: false }
+  for (const name of ['mail', 'calendar', 'contacts', 'counterparty']) {
+    assert.equal(moduleEnabled(name, prefs), true, name)
+  }
+  assert.equal(moduleEnabled('chat', prefs), false)
+})
+
+test('настройка сохраняется и читается', () => {
+  globalThis.localStorage = new Store()
+  saveModulePrefs({ deck: true, chat: false, files: false })
+  assert.deepEqual(loadModulePrefs(), { deck: true, chat: false, files: false })
+})
+
+test('битые данные и лишние ключи не ломают настройки', () => {
+  globalThis.localStorage = new Store()
+  globalThis.localStorage.setItem('rrcki-mail.modules', '{не json')
+  assert.deepEqual(loadModulePrefs(), ALL_ENABLED)
+
+  globalThis.localStorage.setItem('rrcki-mail.modules', JSON.stringify({ chat: false, лишний: 1 }))
+  assert.deepEqual(loadModulePrefs(), { deck: true, chat: false, files: true })
+})
