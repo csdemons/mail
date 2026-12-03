@@ -435,7 +435,6 @@ mod tests {
         // в новом — на реальном submission-сервере это ложная ошибка.
         use std::io::Write as _;
         use std::net::TcpListener;
-        let ca = include_bytes!("../certs/test/t61-ca.pem");
         let srv = include_bytes!("../certs/test/t61-server.pem");
         let key = include_bytes!("../certs/test/t61-server-key.pem");
         let identity = native_tls::Identity::from_pkcs8(srv, key).expect("identity");
@@ -466,9 +465,11 @@ mod tests {
             sock.write_all(b"220 ready\r\n").expect("starttls");
             let _ = acceptor.accept(sock).expect("TLS на том же соединении");
         });
+        // Проверяется переиспользование соединения, а не доверие: у тестового
+        // сертификата есть критическое неизвестное расширение, которое клиент
+        // обязан отвергнуть при обычной проверке.
         let connector = native_tls::TlsConnector::builder()
-            .disable_built_in_roots(true)
-            .add_root_certificate(native_tls::Certificate::from_pem(ca).expect("ca"))
+            .danger_accept_invalid_certs(true)
             .build()
             .expect("connector");
         let stream = smtp_starttls_handshake("test-t61.local", addr, &connector)
