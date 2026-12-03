@@ -55,6 +55,7 @@ import { useProfile } from './useProfile'
 import IncomingCall from './IncomingCall'
 import { useChatNotifications, useDueReminders, useZoomShortcuts } from './useMailBackground'
 import { useModulePrefs } from './useModulePrefs'
+import { usePersonalTheme } from './usePersonalTheme'
 import SettingsDialog from './SettingsDialog'
 import ReaderPane from './ReaderPane'
 import MessageListPane from './MessageListPane'
@@ -74,7 +75,6 @@ interface Props {
   /** Письмо, которое открыть сразу (выбрано в «Все входящие» другой учётной записи). */
   initialOpen?: MessageSummary | null
 }
-
 
 /** Номер перехода к найденному: растёт всё время работы окна, разделы открывают каждый переход один раз. */
 let focusSeq = 0
@@ -132,9 +132,9 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
   /** Письма текущего списка: найденные или письма папки. */
   const pool = searchResults ?? messages
 
-
   const [module, setModule] = useState<ModuleName>(saved?.module ?? 'mail')
   const { controls: moduleControls, enabled: railModules, switchModule } = useModulePrefs(module, setModule, setNotice)
+  usePersonalTheme(viewKey)
   // История взаимодействия: открытая организация (домен адреса).
   const [cpDomain, setCpDomain] = useState<string | null>(null)
   const openHistory = useCallback((domain: string) => { setCpDomain(domain); setModule('counterparty') }, [])
@@ -244,7 +244,6 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
   const listRequest = useRef(0)
   const detailRequest = useRef(0)
   const searchRef = useRef<HTMLInputElement>(null)
-
 
   const loadFirstPage = useCallback(async (folder: string, keepSelection: boolean) => {
     const request = ++listRequest.current
@@ -398,7 +397,6 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
 
   const visibleMessages = useMemo(() => filterVisible(pool, { searching, query, filter, catFilter }), [pool, searching, filter, query, catFilter])
 
-
   // Строки списка: цепочки свёрнуты в одну строку (новое письмо сверху), раскрываются стрелкой.
   const listRows = useMemo(() => threadRows(visibleMessages, { threadsOn, searching, openThreads }), [visibleMessages, threadsOn, searching, openThreads])
 
@@ -414,7 +412,6 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
     replySignature, startDraft, meFor, inlineCompose,
   })
 
-
   const { views, viewsOpen, setViewsOpen, saveViewName, setSaveViewName, runView, storeViews, saveCurrentSearch, activeView } = useSavedViews({
     query, searchScope, multi: acc.multi, setNotice,
     onRun: (v, scope) => {
@@ -423,7 +420,6 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
       setSearchScope(scope)
       setQuery(v.query)
     } })
-
 
   /** Убирает письма из списка и поправляет счётчики папок. */
   function dropFromList(items: MessageSummary[], target: string | null) {
@@ -450,7 +446,6 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
       if (nextMsg) void openMessage(nextMsg)
     }
   }
-
 
   // Del — удалить, Shift+Del — безвозвратно; Ctrl+A — отметить все.
   useEffect(() => {

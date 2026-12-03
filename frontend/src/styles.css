@@ -1887,3 +1887,35 @@ button, .module, .message-row, .filter-chip, .text-button, .icon-button,
 .module-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .module-toggle input { width: 15px; height: 15px; }
 .module-toggle small { color: var(--muted); font-size: 11px; }
+
+/* Персонализация: фон окна, полупрозрачные панели, размытие и скругления. */
+:root.atom-personal body { background-color: var(--atom-bg); }
+:root.atom-personal .module-rail,
+:root.atom-personal .folder-sidebar,
+:root.atom-personal .message-column,
+:root.atom-personal .reader-pane {
+  background-color: rgba(var(--atom-panel-rgb), var(--atom-opacity));
+  backdrop-filter: blur(var(--atom-blur)) saturate(var(--atom-sat));
+  -webkit-backdrop-filter: blur(var(--atom-blur)) saturate(var(--atom-sat));
+}
+:root.atom-personal .compose-modal,
+:root.atom-personal .settings-modal,
+:root.atom-personal .confirm-modal,
+:root.atom-personal .deck-card,
+:root.atom-personal .message-row { border-radius: var(--atom-radius); }
+
+/* Настройки персонализации в «Внешний вид». */
+.theme-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; align-items: center; }
+.theme-colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 14px; }
+.theme-color { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.theme-color input[type=color] { width: 28px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+.theme-color code { color: var(--muted); font-size: 11px; }
+.theme-subhead { margin: 14px 0 6px; font-size: 13px; }
+.theme-bg-kinds { display: flex; gap: 6px; flex-wrap: wrap; }
+.theme-bg-kinds button { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: inherit; font-size: 12px; cursor: pointer; }
+.theme-bg-kinds button.active { border-color: var(--blue); color: var(--blue); }
+.theme-gradient, .theme-image { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.theme-image-preview { height: 120px; border: 1px solid var(--line); border-radius: 10px; }
+.theme-effects { display: flex; flex-direction: column; gap: 8px; }
+.theme-slider { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.theme-slider input { width: 100%; }
