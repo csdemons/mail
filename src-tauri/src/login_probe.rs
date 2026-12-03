@@ -110,9 +110,9 @@ fn cert_report(host: &str, addr: SocketAddr) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// Разбор DER сертификата: строки для отчёта. Отдельно — предупреждение про срок
-/// больше 398 дней: macOS такие серверные сертификаты не принимает (правило Apple),
-/// сколько бы корней ни было установлено.
+/// Разбор DER сертификата: строки для отчёта. Предупреждение про срок больше 398 дней —
+/// с оговоркой: Apple ограничивает так сертификаты от предустановленных корней, а корни,
+/// добавленные пользователем или администратором, из этого требования исключены.
 pub(crate) fn cert_lines(der: &[u8]) -> Option<Vec<String>> {
     use x509_parser::prelude::*;
     let (_, cert) = X509Certificate::from_der(der).ok()?;
@@ -156,7 +156,7 @@ pub(crate) fn cert_lines(der: &[u8]) -> Option<Vec<String>> {
         out.push("Внимание: сертификат истёк.".into());
     } else if days > 398 {
         out.push(format!(
-            "Внимание: срок {} дней — больше 398. macOS такой серверный сертификат не принимает (правило Apple), установка корней не помогает; нужен перевыпуск на срок до 398 дней.",
+            "Срок {} дней. Apple ограничивает 398 днями сертификаты, выпущенные предустановленными доверенными корнями; на корни, добавленные пользователем или администратором, это ограничение не распространяется (Apple Support, «Requirements for trusted certificates»). Если сервер подписан таким добавленным корнем, причина ошибки, скорее всего, другая.",
             days
         ));
     }
@@ -204,16 +204,10 @@ fn probe_blocking(host: &str, port: u16, mode: &str) -> String {
     }
     line(&mut out, format!("TCP: подключено за {} мс", t0.elapsed().as_millis()));
 
-    // 3. SMTP: 587 — STARTTLS, 465 — TLS сразу. IMAP и HTTPS — TLS сразу.
-    if mode == "smtp" && port != 465 {
-        match starttls(host, addr) {
-            Ok(text) => line(&mut out, text),
-            Err(e) => {
-                line(&mut out, format!("STARTTLS: ошибка — {e}"));
-                line(&mut out, "Вывод: сервер не предложил STARTTLS или прервал соединение.");
-                return out;
-            }
-        }
+    // 3. SMTP: 587 — STARTTLS на том же соединении после EHLO; 465 — TLS сразу.
+    let smtp_starttls = mode == "smtp" && port != 465;
+    if smtp_starttls {
+        line(&mut out, "SMTP: проверяется STARTTLS — рукопожатие на том же соединении после EHLO");
     }
 
     // 4. Две рукопожатые проверки: системные+наши корни и только наши.
@@ -231,8 +225,15 @@ fn probe_blocking(host: &str, port: u16, mode: &str) -> String {
             return out;
         }
     };
-    let strict_res = tls_attempt(host, addr, &strict);
-    let bundled_res = tls_attempt(host, addr, &bundled);
+    let attempt = |connector: &native_tls::TlsConnector| {
+        if smtp_starttls {
+            smtp_starttls_handshake(host, addr, connector)
+        } else {
+            tls_attempt(host, addr, connector)
+        }
+    };
+    let strict_res = attempt(&strict);
+    let bundled_res = attempt(&bundled);
     let system_ok = strict_res.is_ok();
     let bundled_ok = bundled_res.is_ok();
     // Обе попытки не смогли разобрать сам сертификат — это не про доверие.
@@ -254,9 +255,11 @@ fn probe_blocking(host: &str, port: u16, mode: &str) -> String {
     }
 
     // 5. Приветствие протокола (если рукопожатие прошло).
-    if let Ok(mut stream) = strict_res {
-        if let Some(g) = greeting(&mut stream, "Приветствие") {
-            line(&mut out, g);
+    if !smtp_starttls {
+        if let Ok(mut stream) = strict_res {
+            if let Some(g) = greeting(&mut stream, "Приветствие") {
+                line(&mut out, g);
+            }
         }
     }
 
@@ -277,36 +280,54 @@ fn probe_blocking(host: &str, port: u16, mode: &str) -> String {
 }
 
 /// STARTTLS для SMTP (порт 587 и подобные): EHLO, STARTTLS, затем рукопожатие проверяет вызывающий.
-fn starttls(host: &str, addr: SocketAddr) -> std::result::Result<String, String> {
-    let mut tcp = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).map_err(|e| e.to_string())?;
-    tcp.set_read_timeout(Some(READ_TIMEOUT)).ok();
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 512];
-    let read_some = |tcp: &mut TcpStream, buf: &mut Vec<u8>, chunk: &mut [u8; 512]| -> std::result::Result<(), String> {
-        match tcp.read(chunk) {
-            Ok(n) if n > 0 => {
-                buf.extend_from_slice(&chunk[..n]);
-                Ok(())
+/// Ответ SMTP целиком: строки «250-…» до последней «250 …».
+fn read_smtp_reply(tcp: &mut TcpStream) -> std::result::Result<String, String> {
+    let mut all = String::new();
+    loop {
+        let mut line = String::new();
+        let mut byte = [0u8; 1];
+        loop {
+            match tcp.read(&mut byte) {
+                Ok(0) => return Err("сервер закрыл соединение".into()),
+                Ok(_) => {
+                    line.push(byte[0] as char);
+                    if line.ends_with("\r\n") { break }
+                }
+                Err(e) => return Err(e.to_string()),
             }
-            Ok(_) => Err("сервер закрыл соединение".into()),
-            Err(e) => Err(e.to_string()),
         }
-    };
-    read_some(&mut tcp, &mut buf, &mut chunk)?;
-    let hello = String::from_utf8_lossy(&buf).lines().next().unwrap_or("").trim().to_string();
-    tcp.write_all(format!("EHLO {host}\r\n").as_bytes()).map_err(|e| e.to_string())?;
-    buf.clear();
-    read_some(&mut tcp, &mut buf, &mut chunk)?;
-    let ehlo = String::from_utf8_lossy(&buf).to_string();
-    if !ehlo.to_ascii_uppercase().contains("STARTTLS") {
-        return Err("сервер не предложил STARTTLS".into());
+        let last = line.as_bytes().get(3) == Some(&b' ');
+        all.push_str(&line);
+        if last { break }
     }
-    tcp.write_all(b"STARTTLS\r\n").map_err(|e| e.to_string())?;
-    buf.clear();
-    read_some(&mut tcp, &mut buf, &mut chunk)?;
-    Ok(format!("STARTTLS: предложен, ответ «{hello}»"))
+    Ok(all)
 }
 
+/// SMTP с STARTTLS: EHLO, STARTTLS и проверяемое TLS-рукопожатие **на том же соединении**.
+/// На новом TCP-соединении сервер ждёт открытый текст и не начнёт TLS — проверка была бы ложной.
+fn smtp_starttls_handshake(
+    host: &str,
+    addr: SocketAddr,
+    connector: &native_tls::TlsConnector,
+) -> std::result::Result<native_tls::TlsStream<TcpStream>, String> {
+    let mut tcp = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).map_err(|e| format!("TCP: {e}"))?;
+    tcp.set_read_timeout(Some(READ_TIMEOUT)).ok();
+    let hello = read_smtp_reply(&mut tcp)?;
+    if !hello.starts_with("220") {
+        return Err(format!("SMTP: сервер поздоровался «{}»", hello.lines().next().unwrap_or("").trim()));
+    }
+    tcp.write_all(format!("EHLO {host}\r\n").as_bytes()).map_err(|e| e.to_string())?;
+    let ehlo = read_smtp_reply(&mut tcp)?;
+    if !ehlo.to_ascii_uppercase().contains("STARTTLS") {
+        return Err("EHLO: сервер не предложил STARTTLS".into());
+    }
+    tcp.write_all(b"STARTTLS\r\n").map_err(|e| e.to_string())?;
+    let ready = read_smtp_reply(&mut tcp)?;
+    if !ready.starts_with("220") {
+        return Err(format!("STARTTLS: сервер ответил «{}»", ready.lines().next().unwrap_or("").trim()));
+    }
+    connector.connect(host, tcp).map_err(|e| format!("{e} [{e:?}]"))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -369,7 +390,9 @@ mod tests {
         let lines = cert_lines(&make_cert(800, "mail.nrcki.ru")).expect("parse");
         let text = lines.join("\n");
         assert!(text.contains("398"), "{text}");
-        assert!(text.contains("macOS"), "{text}");
+        assert!(text.contains("предустановленными"), "{text}");
+        assert!(text.contains("не распространяется"), "{text}");
+        assert!(!text.contains("macOS не принимает"), "формулировка не должна быть категоричной: {text}");
         // Обычный срок — без предупреждения.
         let ok = cert_lines(&make_cert(90, "mail.nrcki.ru")).expect("parse").join("\n");
         assert!(!ok.contains("398"), "{ok}");
@@ -381,5 +404,77 @@ mod tests {
         assert_eq!(title("smtp"), "SMTP");
         assert_eq!(title("https"), "HTTPS");
         assert_eq!(title("нечто"), "IMAP");
+    }
+
+    fn pem_der(pem: &[u8]) -> Vec<u8> {
+        use base64::Engine as _;
+        let text = String::from_utf8_lossy(pem);
+        let body: String = text.lines().filter(|l| !l.starts_with("-----")).collect();
+        base64::engine::general_purpose::STANDARD.decode(body).expect("PEM")
+    }
+
+    #[test]
+    fn parses_certificate_with_legacy_dn_and_critical_extension() {
+        // Тестовый сертификат собран с string_mask=nombstr: организация в DN записана
+        // TeletexString, плюс неизвестное критическое расширение 1.2.3.4.5 — как в
+        // сертификатах, на которых спотыкается строгий парсер macOS.
+        let der = pem_der(include_bytes!("../certs/test/t61-server.pem"));
+        let lines = cert_lines(&der).expect("сертификат с TeletexString должен разбираться");
+        let text = lines.join("\n");
+        assert!(text.contains("Сертификат:"), "{text}");
+        assert!(text.contains("test-t61.local"), "{text}");
+        assert!(text.contains("Срок:"), "{text}");
+        assert!(text.contains("398"), "{text}");
+        assert!(!text.contains("macOS не принимает"), "{text}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn starttls_handshake_runs_on_the_same_connection() {
+        // Регрессия: раньше STARTTLS отправлялся в одном соединении, а TLS начинался
+        // в новом — на реальном submission-сервере это ложная ошибка.
+        use std::io::Write as _;
+        use std::net::TcpListener;
+        let srv = include_bytes!("../certs/test/t61-server.pem");
+        let key = include_bytes!("../certs/test/t61-server-key.pem");
+        let identity = native_tls::Identity::from_pkcs8(srv, key).expect("identity");
+        let acceptor = native_tls::TlsAcceptor::new(identity).expect("acceptor");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().expect("accept");
+            let read_line = |sock: &mut TcpStream| {
+                let mut line = String::new();
+                let mut b = [0u8; 1];
+                loop {
+                    match sock.read(&mut b) {
+                        Ok(0) => break,
+                        Ok(_) => {
+                            line.push(b[0] as char);
+                            if line.ends_with("\r\n") { break }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                line
+            };
+            sock.write_all(b"220 test ESMTP\r\n").expect("greeting");
+            let _ = read_line(&mut sock);
+            sock.write_all(b"250-test\r\n250-STARTTLS\r\n250 OK\r\n").expect("ehlo");
+            let _ = read_line(&mut sock);
+            sock.write_all(b"220 ready\r\n").expect("starttls");
+            let _ = acceptor.accept(sock).expect("TLS на том же соединении");
+        });
+        // Проверяется переиспользование соединения, а не доверие: у тестового
+        // сертификата есть критическое неизвестное расширение, которое клиент
+        // обязан отвергнуть при обычной проверке.
+        let connector = native_tls::TlsConnector::builder()
+            .danger_accept_invalid_certs(true)
+            .build()
+            .expect("connector");
+        let stream = smtp_starttls_handshake("test-t61.local", addr, &connector)
+            .expect("STARTTLS должен пройти на том же соединении");
+        drop(stream);
+        server.join().expect("server");
     }
 }
