@@ -19,7 +19,7 @@ pub async fn nc_files_mkdir(state: State<'_, AppState>, parent: String, name: St
 pub(crate) async fn picked_files(ctx: &AccountCtx, ids: &[String]) -> Result<Vec<(String, String, PathBuf)>> {
     let mut out = Vec::new();
     for id in ids {
-        let path = ctx.picked.lock().await.get(id).cloned().ok_or_else(|| AppError::Other("Файл не найден, выберите его заново".into()))?;
+        let path = ctx.picked.lock().await.get(id).map(|r| r.path.clone()).ok_or_else(|| AppError::Other("Файл не найден, выберите его заново".into()))?;
         let size = tokio::fs::metadata(&path).await?.len();
         if size > MAX_TALK_FILE_MB * 1024 * 1024 {
             return Err(AppError::Other(format!("Файл больше {MAX_TALK_FILE_MB} МБ")));
