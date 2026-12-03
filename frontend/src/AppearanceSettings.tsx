@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Minus, Plus, RotateCcw, Wallpaper } from 'lucide-react'
 import WallpaperDialog from './WallpaperDialog'
+import PersonalizationSettings from './PersonalizationSettings'
 import { useDarkTheme } from './wallpaper'
 import { cleanFont, COMPOSE_SIZES, fontInstalled, fontStack, resetAppearance, setAppearance, TEXT_MAX, TEXT_MIN, useAppearance, ZOOM_STEPS } from './appearance'
 
@@ -31,7 +32,7 @@ function FontPick({ label, value, empty, installed, onChange }: { label: string;
 }
 
 /** Настройки → «Вид»: масштаб интерфейса и размер текста сообщений и писем. */
-export default function AppearanceSettings() {
+export default function AppearanceSettings({ accountKey }: { accountKey: string }) {
   const a = useAppearance()
   const [wall, setWall] = useState(false)
   const dark = useDarkTheme()
@@ -108,6 +109,7 @@ export default function AppearanceSettings() {
         <span>Оформление</span>
         <button type="button" className="secondary-button" onClick={resetAppearance}><RotateCcw size={15} /> Вернуть как было</button>
       </label>
+      <PersonalizationSettings accountKey={accountKey} />
       <span className="settings-hint">Ширину колонок в «Почте», «Чате», «Контактах» и «Контрагентах» можно менять, перетаскивая разделитель; двойной щелчок по нему возвращает исходную.</span>
     </div>
   )
