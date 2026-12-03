@@ -186,7 +186,7 @@ pub async fn talk_send_file(state: State<'_, AppState>, token: String, attachmen
         .lock()
         .await
         .get(&attachment)
-        .cloned()
+        .map(|r| r.path.clone())
         .ok_or_else(|| AppError::Other("Файл не найден, выберите его заново".into()))?;
     let size = tokio::fs::metadata(&path).await?.len();
     if size > MAX_TALK_FILE_MB * 1024 * 1024 {

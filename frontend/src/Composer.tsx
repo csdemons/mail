@@ -249,7 +249,18 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
     try {
       await api.pickedOpen(f.id)
     } catch (e) {
-      setError(`Не удалось открыть файл: ${errorText(e)}`)
+      const text = errorText(e)
+      // Документ с макросами открываем только после явного подтверждения —
+      // так же, как при открытии вложения из письма.
+      if (!/макрос/i.test(text) || !window.confirm(`«${f.name}» содержит макросы. Открыть только если доверяете файлу?`)) {
+        setError(`Не удалось открыть файл: ${text}`)
+        return
+      }
+      try {
+        await api.pickedOpen(f.id, true)
+      } catch (e2) {
+        setError(`Не удалось открыть файл: ${errorText(e2)}`)
+      }
     }
   }
 

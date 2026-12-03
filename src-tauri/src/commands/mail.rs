@@ -205,7 +205,7 @@ pub async fn forward_attachments(state: State<'_, AppState>, folder: String, uid
             f.write_all(&data)?;
         }
         let id = state.next_pick.fetch_add(1, Ordering::Relaxed).to_string();
-        ctx.picked.lock().await.insert(id.clone(), path);
+        ctx.picked.lock().await.insert(id.clone(), PickedResource::mailed(&ctx.key, path));
         out.push(PickedFile { id, name: safe, size: data.len() as u64 });
     }
     Ok(out)
@@ -218,12 +218,8 @@ pub async fn forward_attachments(state: State<'_, AppState>, folder: String, uid
 pub async fn attachment_open(app: AppHandle, state: State<'_, AppState>, folder: String, uid: u32, index: usize, allow_macros: Option<bool>) -> Result<String> {
     let ctx = state.ctx().await?;
     let (name, data) = attachment(&ctx, &folder, uid, index).await?;
-    if !crate::dragout::openable(&name) {
-        return Err(AppError::Other(format!("«{name}» нельзя открыть прямо из письма — сохраните файл и проверьте его перед открытием")));
-    }
-    if crate::dragout::has_macros(&name) && allow_macros != Some(true) {
-        return Err(AppError::Other(format!("«{name}» содержит макросы — откройте его, только если доверяете отправителю (нужно подтверждение)")));
-    }
+    // Единая политика открытия вложений: форматы, макросы и метка «из интернета».
+    crate::attachment_open::check(&name, crate::attachment_open::Trust::Mail, allow_macros == Some(true))?;
     let path = tokio::task::spawn_blocking(move || crate::dragout::stage_for_open(&name, &data)).await.map_err(|e| AppError::Other(e.to_string()))??;
     // E2E (отладочная сборка): программу не запускаем — проверяется подготовленный файл.
     #[cfg(debug_assertions)]

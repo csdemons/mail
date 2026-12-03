@@ -22,6 +22,7 @@ mod ntlm;
 mod totp;
 mod netio;
 mod tls;
+mod attachment_open;
 mod login_probe;
 mod winacl;
 mod mbox;
