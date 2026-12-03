@@ -60,6 +60,46 @@ pub struct AppState {
     switching: Mutex<()>,
 }
 
+/// Откуда взялся файл в реестре вложений.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PickOrigin {
+    /// Выбран пользователем на его диске — оригинал, удалять нельзя никогда.
+    UserFile,
+    /// Вложение из письма (в том числе из пересылаемого) — копия программы.
+    MailAttachment,
+    /// Копия, созданная программой из буфера обмена или вставки.
+    AppCopy,
+}
+
+/// Управляемый ресурс вложения: явно фиксирует владельца, происхождение и то, что
+/// программе разрешено удалить после отправки. Пользовательские оригиналы не удаляются.
+#[derive(Debug, Clone)]
+pub(crate) struct PickedResource {
+    pub(crate) path: PathBuf,
+    /// Учётная запись, к которой относится файл (реестр и так на сеанс, но фиксируем явно).
+    pub(crate) owner_account: String,
+    pub(crate) origin: PickOrigin,
+    /// Копия, созданная программой (в приватном каталоге). Для оригинала — None.
+    pub(crate) owned_copy: Option<PathBuf>,
+}
+
+impl PickedResource {
+    /// Файл, выбранный пользователем: удаление запрещено.
+    pub(crate) fn user(owner: &str, path: PathBuf) -> Self {
+        Self { path, owner_account: owner.to_string(), origin: PickOrigin::UserFile, owned_copy: None }
+    }
+
+    /// Копия вложения из письма (пересылка): удаляем только её, не каталог пользователя.
+    pub(crate) fn mailed(owner: &str, path: PathBuf) -> Self {
+        Self { path: path.clone(), owner_account: owner.to_string(), origin: PickOrigin::MailAttachment, owned_copy: Some(path) }
+    }
+
+    /// Копия, созданная программой (буфер обмена, вставка).
+    pub(crate) fn copy(owner: &str, path: PathBuf) -> Self {
+        Self { path: path.clone(), owner_account: owner.to_string(), origin: PickOrigin::AppCopy, owned_copy: Some(path) }
+    }
+}
+
 /// Всё, что принадлежит сеансу одной учётной записи. Создаётся при входе
 /// (переключении), закрывается при выходе, блокировке и переключении; операции,
 /// начатые в этом сеансе, держат на него ссылку и не видят другую учётную запись.
@@ -71,9 +111,9 @@ pub struct AccountCtx {
     profile: Mutex<Settings>,
     /// Открытое IMAP-соединение; переиспользуется между командами.
     conn: Mutex<Option<Connection>>,
-    /// Файлы, выбранные пользователем для вложения: id → путь. Пути не
-    /// передаются во frontend и не принимаются от него.
-    picked: Mutex<HashMap<String, PathBuf>>,
+    /// Файлы для вложения: id → управляемый ресурс. Пути не передаются во frontend
+    /// и не принимаются от него.
+    picked: Mutex<HashMap<String, PickedResource>>,
     /// Найденные календари и адресные книги (автообнаружение один раз за сессию).
     calendars: Mutex<Option<Vec<dav::Collection>>>,
     books: Mutex<Option<Vec<dav::Collection>>>,
