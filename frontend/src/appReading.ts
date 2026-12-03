@@ -10,7 +10,7 @@ import type { CalEvent, Contact, Draft, MessageDetail, MessageSummary, PickedFil
 
 /** Куда перейти при выборе найденного в общем поиске. */
 interface FocusSetters {
-  setModule: Dispatch<SetStateAction<ModuleName>>
+  setModule: (name: ModuleName) => void
   setUnified: Dispatch<SetStateAction<UnifiedRole | null>>
   setFolderId: (id: string) => void
   setFilesFocus: Dispatch<SetStateAction<{ path: string; isDir: boolean; n: number } | null>>
