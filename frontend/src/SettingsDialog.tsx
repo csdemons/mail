@@ -3,6 +3,8 @@ import { MailboxesSettings, SignaturesSettings, SendingSettings, TrustedRecipien
 import NcConnect from './NcConnect'
 import { notify, type NotifyPrefs } from './notifications'
 import AppearanceSettings from './AppearanceSettings'
+import ModulesSettings from './ModulesSettings'
+import type { ModuleControls } from './useModulePrefs'
 import { TransferSettings } from './Transfer'
 import { folderLabel } from './mailLabels'
 import TotpSettings from './TotpSettings'
@@ -45,9 +47,10 @@ export interface SettingsDialogProps {
   onLogout: () => void
   diagText: string | null
   copyDiagnostics: () => Promise<void>
+  modules: ModuleControls
 }
 
-export default function SettingsDialog({ setShowSettings, myAddress, account, profileForm, setProfileForm, serversChanged, confirmPassword, setConfirmPassword, profileBusy, saveProfile, loadFolders, setNotice, ncStatus, setNcStatus, prefs, updatePrefs, notifyPolicy, sigs, setSigs, categories, setCategories, folders, setTotpOn, onLock, autolock, updateAutolock, setFilterSeed, setShowFilters, diagBusy, runDiagnostics, onLogout, diagText, copyDiagnostics }: SettingsDialogProps) {
+export default function SettingsDialog({ setShowSettings, myAddress, account, profileForm, setProfileForm, serversChanged, confirmPassword, setConfirmPassword, profileBusy, saveProfile, loadFolders, setNotice, ncStatus, setNcStatus, prefs, updatePrefs, notifyPolicy, sigs, setSigs, categories, setCategories, folders, setTotpOn, onLock, autolock, updateAutolock, setFilterSeed, setShowFilters, diagBusy, runDiagnostics, onLogout, diagText, copyDiagnostics, modules }: SettingsDialogProps) {
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowSettings(false) }}>
       <div className="settings-modal">
@@ -79,6 +82,7 @@ export default function SettingsDialog({ setShowSettings, myAddress, account, pr
           <button className="text-button" onClick={() => notify('Atom Workspace', 'Так выглядят уведомления о новой почте и сообщениях')}>Показать пример уведомления</button>
         </div>
         <AppearanceSettings />
+        <ModulesSettings prefs={modules.prefs} onChange={modules.update} />
         <SignaturesSettings set={sigs} onSaved={(set, msg) => { setSigs(set); setNotice(msg) }} />
         <SendingSettings />
         <TrustedRecipientsSettings />

@@ -6,7 +6,9 @@ import type { ModuleName } from './viewContext'
  *  не отнимала ширину у списка писем. */
 export interface ModuleRailProps {
   module: ModuleName
-  setModule: React.Dispatch<React.SetStateAction<ModuleName>>
+  setModule: (name: ModuleName) => void
+  /** Разделы, включённые в настройках (порядок значков). */
+  modules: ModuleName[]
   /** Непрочитанные «Входящие» всех учётных записей — счётчик на значке почты. */
   mailUnread: number
   /** Непрочитанные сообщения чата — счётчик на значке. */
@@ -23,13 +25,10 @@ const ITEMS: Record<ModuleName, { label: string; icon: LucideIcon }> = {
   files: { label: 'Файлы', icon: Cloud },
 }
 
-/** Порядок значков: почта первой, файлы последними. */
-const ORDER: ModuleName[] = ['mail', 'calendar', 'contacts', 'counterparty', 'deck', 'chat', 'files']
-
-export default function ModuleRail({ module, setModule, mailUnread, chatUnread }: ModuleRailProps) {
+export default function ModuleRail({ modules, module, setModule, mailUnread, chatUnread }: ModuleRailProps) {
   return (
     <nav className="module-rail" aria-label="Модули">
-      {ORDER.map((id) => {
+      {modules.map((id) => {
         const { label, icon: Icon } = ITEMS[id]
         const badge = railBadge(id, { mail: mailUnread, chat: chatUnread })
         return (

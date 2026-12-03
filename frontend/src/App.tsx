@@ -54,6 +54,7 @@ import { useMailSearch } from './useMailSearch'
 import { useProfile } from './useProfile'
 import IncomingCall from './IncomingCall'
 import { useChatNotifications, useDueReminders, useZoomShortcuts } from './useMailBackground'
+import { useModulePrefs } from './useModulePrefs'
 import SettingsDialog from './SettingsDialog'
 import ReaderPane from './ReaderPane'
 import MessageListPane from './MessageListPane'
@@ -133,6 +134,7 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
 
 
   const [module, setModule] = useState<ModuleName>(saved?.module ?? 'mail')
+  const { controls: moduleControls, enabled: railModules, switchModule } = useModulePrefs(module, setModule, setNotice)
   // История взаимодействия: открытая организация (домен адреса).
   const [cpDomain, setCpDomain] = useState<string | null>(null)
   const openHistory = useCallback((domain: string) => { setCpDomain(domain); setModule('counterparty') }, [])
@@ -214,7 +216,7 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
   moduleRef.current = module
   useEffect(() => { api.notifyPollSecs().then((s) => { pollSecs.current = Math.max(5, s) }).catch(() => undefined) }, [])
   useDueReminders(setNotice, pollSecs)
-  const { ringing, dismissCall } = useChatNotifications(Boolean(ncStatus?.connected), moduleRef, prefsRef, setChatUnread, setNotice)
+  const { ringing, dismissCall } = useChatNotifications(Boolean(ncStatus?.connected) && moduleControls.prefs.chat, moduleRef, prefsRef, setChatUnread, setNotice)
   useZoomShortcuts()
   const switchAccount = (key: string, open?: MessageSummary) => { setNotice('Переключение учётной записи…'); void onSwitch(key, open).then((err) => { if (err) setNotice(err) }) }
   const [unified, setUnified] = useState<UnifiedRole | null>(saved?.unified ?? null)
@@ -355,7 +357,7 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
   const { openFound, openMailById, continueDraft, openMessage, doUnsubscribe, sendLinks, saveToNextcloud, saveAttachment } = createReading({
     setNotice, startDraft, patchMessage, adjustUnseen, messageKey, nextFocus, openHistory, clearSearch,
     lastOpened, detailRequest, detail, myAddress, signature,
-    setModule, setUnified, setFolderId, setSelectedKey, setReaderOpen, setDetail, setDetailError, setDetailLoading,
+    setModule: switchModule, setUnified, setFolderId, setSelectedKey, setReaderOpen, setDetail, setDetailError, setDetailLoading,
     setFilesFocus, setContactFocus, setEventFocus, setDeckFocus, setTalkFocus,
   })
 
@@ -525,7 +527,7 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
         onDrop={(e) => { if (module === 'mail' && !draft && e.dataTransfer.files.length > 0) { e.preventDefault(); void dropToNewMail(e.dataTransfer.files) } else setFileOver(false) }}
       >
         {fileOver && <div className="drop-hint" aria-hidden="true"><Paperclip size={22} /> Отпустите — файлы будут вложены в новое письмо</div>}
-        <ModuleRail {...{ module, setModule, mailUnread: inboxUnseen + othersUnseen, chatUnread }} />
+        <ModuleRail {...{ modules: railModules, module, setModule: switchModule, mailUnread: inboxUnseen + othersUnseen, chatUnread }} />
 
         {module === 'calendar' && <CalendarView onNotice={setNotice} focus={eventFocus} />}
         {module === 'counterparty' && <CounterpartyView domain={cpDomain} onDomain={setCpDomain} onCompose={composeTo} onNotice={setNotice} onOpen={openFound}
@@ -736,7 +738,7 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
       )}
       {globalOpen && <GlobalSearch ncConnected={Boolean(ncStatus?.connected)} onOpen={openFound} onClose={() => setGlobalOpen(false)} />}
       {taskFor && <TaskFromMail message={taskFor} ownAddress={myAddress} onClose={() => setTaskFor(null)} onNotice={setNotice}
-        onOpenCard={(boardId, cardId) => { const n = nextFocus(); setDeckFocus({ boardId, cardId, n }); setModule('deck') }} />}
+        onOpenCard={(boardId, cardId) => { const n = nextFocus(); setDeckFocus({ boardId, cardId, n }); switchModule('deck') }} />}
       {popMenu && <ContextMenu x={popMenu.x} y={popMenu.y} items={popMenu.items} onClose={() => setPopMenu(null)} />}
       {snoozePick && <DuePicker title="Отложить письмо" hint="В это время письмо вернётся во «Входящие» непрочитанным" action="Отложить" onClose={() => setSnoozePick(null)} onPick={(d) => { const items = snoozePick; setSnoozePick(null); void snoozeItems(items, d) }} />}
       {duePick && <DuePicker onClose={() => setDuePick(null)} onPick={(d) => { const items = duePick; setDuePick(null); void setDueFor(items, d) }} />}
@@ -790,6 +792,7 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
         onLogout={onLogout}
         diagText={diagText}
         copyDiagnostics={copyDiagnostics}
+        modules={moduleControls}
       />}
     </div>
   )
