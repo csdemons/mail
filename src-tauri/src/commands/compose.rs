@@ -313,7 +313,7 @@ pub async fn pick_attachments(app: AppHandle, state: State<'_, AppState>) -> Res
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "file".into());
-        picked.insert(id.clone(), path);
+        picked.insert(id.clone(), PickedResource::user(&ctx.key, path));
         out.push(PickedFile { id, name, size });
     }
     Ok(out)
@@ -470,9 +470,10 @@ pub(crate) async fn read_picked(ctx: &AccountCtx, attachments: &[String], inline
                 return Err(AppError::Other("Некорректный идентификатор встроенной картинки".into()));
             }
         }
-        let path = picked
+        let resource = picked
             .get(id)
             .ok_or_else(|| AppError::Other("Вложение не найдено, выберите файл заново".into()))?;
+        let path = &resource.path;
         // Размер — по метаданным, до чтения: огромный файл не попадает в память.
         total += tokio::fs::metadata(path).await?.len();
         if total > MAX_OUTGOING_MB * 1024 * 1024 {
@@ -684,16 +685,40 @@ pub async fn send_message(
     Ok(SendTicket { id: Some(id), result: None, scheduled_at: None })
 }
 
-pub(crate) async fn forget_picked(ctx: &AccountCtx, ids: &[String]) {
-    let mut picked = ctx.picked.lock().await;
+/// Удаляет только копии, созданные программой. Оригиналы пользователя не трогаем:
+/// файл мог лежать в его каталоге (например, «drop-contracts»), и удаление каталога
+/// уничтожило бы соседние документы.
+pub(crate) fn cleanup_owned(res: &PickedResource) -> bool {
+    if res.origin == PickOrigin::UserFile {
+        return false;
+    }
+    let Some(copy) = res.owned_copy.as_ref() else { return false };
+    if std::fs::remove_file(copy).is_err() {
+        return false;
+    }
+    // Каталог копии убираем только если он опустел: remove_dir не рекурсивный и
+    // не тронет посторонние файлы.
+    if let Some(dir) = copy.parent() {
+        let _ = std::fs::remove_dir(dir);
+    }
+    true
+}
+
+/// Убирает из реестра отработавшие вложения. Вызывается после успешной отправки
+/// (forget_picked) и при сбросе выбранного файла — политику решает cleanup_owned.
+pub(crate) fn forget_resources(picked: &mut HashMap<String, PickedResource>, ids: &[String]) {
     for id in ids {
-        // Перетащенный файл лежит в своём временном каталоге — убираем и его.
-        if let Some(path) = picked.remove(id) {
-            if let Some(dir) = path.parent().filter(|d| d.file_name().is_some_and(|n| n.to_string_lossy().starts_with("drop-"))) {
-                let _ = std::fs::remove_dir_all(dir);
-            }
+        if let Some(res) = picked.remove(id) {
+            cleanup_owned(&res);
         }
     }
+}
+
+pub(crate) async fn forget_picked(ctx: &AccountCtx, ids: &[String]) {
+    let mut picked = ctx.picked.lock().await;
+    // Ресурс не должен попасть в чужую учётную запись: реестр сеансовый, но проверяем.
+    debug_assert!(ids.iter().all(|id| picked.get(id).is_none_or(|r| r.owner_account == ctx.key)));
+    forget_resources(&mut picked, ids);
 }
 
 /// Дождаться отправки письма из «окна отмены».
@@ -944,7 +969,7 @@ pub async fn attach_data(state: State<'_, AppState>, name: String, data: String)
         f.write_all(&bytes)?;
     }
     let id = state.next_pick.fetch_add(1, Ordering::Relaxed).to_string();
-    ctx.picked.lock().await.insert(id.clone(), path);
+    ctx.picked.lock().await.insert(id.clone(), PickedResource::copy(&ctx.key, path));
     Ok(PickedFile { id, name: safe, size: bytes.len() as u64 })
 }
 
@@ -967,7 +992,7 @@ pub async fn clipboard_paste_files(state: State<'_, AppState>) -> Result<Vec<Pic
                     return Err(AppError::Other(format!("«{name}» больше {MAX_OUTGOING_MB} МБ — отправьте его ссылкой Nextcloud")));
                 }
                 let id = state.next_pick.fetch_add(1, Ordering::Relaxed).to_string();
-                picked.insert(id.clone(), path);
+                picked.insert(id.clone(), PickedResource::user(&ctx.key, path));
                 out.push(PickedFile { id, name, size });
             }
         }
@@ -984,7 +1009,7 @@ pub async fn clipboard_paste_files(state: State<'_, AppState>) -> Result<Vec<Pic
                 f.write_all(&bytes)?;
             }
             let id = state.next_pick.fetch_add(1, Ordering::Relaxed).to_string();
-            ctx.picked.lock().await.insert(id.clone(), path);
+            ctx.picked.lock().await.insert(id.clone(), PickedResource::copy(&ctx.key, path));
             out.push(PickedFile { id, name, size: bytes.len() as u64 });
         }
     }
@@ -995,7 +1020,8 @@ pub async fn clipboard_paste_files(state: State<'_, AppState>) -> Result<Vec<Pic
 #[tauri::command]
 pub async fn picked_preview(state: State<'_, AppState>, id: String) -> Result<Option<String>> {
     let ctx = state.ctx().await?;
-    let Some(path) = ctx.picked.lock().await.get(&id).cloned() else { return Ok(None) };
+    let Some(resource) = ctx.picked.lock().await.get(&id).cloned() else { return Ok(None) };
+    let path = resource.path;
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let mime = match ext.as_str() {
         "png" => "image/png",
@@ -1017,20 +1043,119 @@ pub async fn picked_preview(state: State<'_, AppState>, id: String) -> Result<Op
 /// Открывает выбранный файл до отправки в программе компьютера — чтобы проверить,
 /// что приложен нужный документ. Доступны только файлы, выбранные в этом сеансе.
 #[tauri::command]
-pub async fn picked_open(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<()> {
+pub async fn picked_open(app: AppHandle, state: State<'_, AppState>, id: String, allow_macros: Option<bool>) -> Result<()> {
     let ctx = state.ctx().await?;
-    let Some(path) = ctx.picked.lock().await.get(&id).cloned() else {
+    let Some(resource) = ctx.picked.lock().await.get(&id).cloned() else {
         return Err(AppError::Other("Файл уже не в письме — приложите его заново".into()));
     };
+    let path = resource.path;
     if tokio::fs::metadata(&path).await.is_err() {
         return Err(AppError::Other("Файл не найден: возможно, его переместили или удалили".into()));
     }
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    // Одна и та же защита, что при открытии вложения из письма: вложения из писем
+    // проверяются по формату, макросы требуют подтверждения, копия помечается как
+    // файл из интернета. Свои файлы пользователя открываются как раньше.
+    let trust = if resource.origin == PickOrigin::MailAttachment {
+        crate::attachment_open::Trust::Mail
+    } else {
+        crate::attachment_open::Trust::Local
+    };
+    crate::attachment_open::check(&name, trust, allow_macros == Some(true))?;
+    crate::attachment_open::prepare(&path, trust);
     crate::host::open_file(&app, &path)
 }
 /// Сбрасывает выбранный, но не отправленный файл.
 #[tauri::command]
 pub async fn forget_attachment(state: State<'_, AppState>, attachment: String) -> Result<()> {
     let ctx = state.ctx().await?;
-    ctx.picked.lock().await.remove(&attachment);
+    if let Some(res) = ctx.picked.lock().await.remove(&attachment) {
+        cleanup_owned(&res);
+    }
     Ok(())
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rrcki-{tag}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).expect("каталог");
+        dir
+    }
+
+    #[test]
+    fn send_from_own_folder_keeps_folder_and_neighbours() {
+        // Полный сценарий после успешной отправки: в реестре ресурс-оригинал из
+        // пользовательского каталога drop-project; forget_resources вызывается тем же
+        // путём, что и после реальной отправки.
+        let dir = temp_dir("drop-project-send");
+        let doc = dir.join("договор.docx");
+        let neighbour = dir.join("смета.xlsx");
+        std::fs::write(&doc, b"doc").unwrap();
+        std::fs::write(&neighbour, b"xls").unwrap();
+
+        let mut picked = HashMap::new();
+        picked.insert("att-1".to_string(), PickedResource::user("me@corp.test", doc.clone()));
+        forget_resources(&mut picked, &["att-1".to_string()]);
+
+        assert!(picked.is_empty());
+        assert!(doc.exists(), "приложенный документ должен остаться");
+        assert!(neighbour.exists(), "соседний документ должен остаться");
+        assert!(dir.exists(), "каталог пользователя должен остаться");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn user_original_is_never_deleted() {
+        // Сценарий из ревью: файл приложен из собственного каталога пользователя
+        // (имя как у нас в отчёте: drop-project) — после отправки каталог и соседние
+        // документы обязаны остаться на месте.
+        let dir = temp_dir("drop-project");
+        let doc = dir.join("договор.docx");
+        let neighbour = dir.join("смета.xlsx");
+        std::fs::write(&doc, b"doc").unwrap();
+        std::fs::write(&neighbour, b"xls").unwrap();
+
+        let res = PickedResource::user("me@corp.test", doc.clone());
+        assert!(!cleanup_owned(&res), "оригинал удалять нельзя");
+        assert!(doc.exists() && neighbour.exists() && dir.exists());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn owned_copy_is_removed_but_neighbours_survive() {
+        let dir = temp_dir("drop-copy");
+        let copy = dir.join("вложение.docx");
+        let neighbour = dir.join("чужой файл.docx");
+        std::fs::write(&copy, b"copy").unwrap();
+        std::fs::write(&neighbour, b"keep").unwrap();
+
+        let res = PickedResource::copy("me@corp.test", copy.clone());
+        assert!(cleanup_owned(&res));
+        assert!(!copy.exists(), "копию программы убираем");
+        assert!(neighbour.exists(), "соседний файл не трогаем");
+        assert!(dir.exists(), "непустой каталог не удаляем");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn empty_copy_directory_is_removed_with_file() {
+        let dir = temp_dir("drop-empty");
+        let copy = dir.join("вложение.txt");
+        std::fs::write(&copy, b"x").unwrap();
+
+        let res = PickedResource::mailed("me@corp.test", copy.clone());
+        assert!(cleanup_owned(&res));
+        assert!(!copy.exists());
+        assert!(!dir.exists(), "опустевший каталог копии убираем");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

@@ -102,7 +102,7 @@ pub async fn deck_comment_delete(state: State<'_, AppState>, card_id: i64, comme
 #[tauri::command]
 pub async fn deck_attachment_add(state: State<'_, AppState>, board_id: i64, stack_id: i64, card_id: i64, attachment: String) -> Result<()> {
     let ctx = state.ctx().await?;
-    let path = ctx.picked.lock().await.get(&attachment).cloned().ok_or_else(|| AppError::Other("Файл не найден, выберите его заново".into()))?;
+    let path = ctx.picked.lock().await.get(&attachment).map(|r| r.path.clone()).ok_or_else(|| AppError::Other("Файл не найден, выберите его заново".into()))?;
     if tokio::fs::metadata(&path).await?.len() > 50 * 1024 * 1024 {
         return Err(AppError::Other("Файл больше 50 МБ — положите его в Nextcloud и добавьте ссылку".into()));
     }
