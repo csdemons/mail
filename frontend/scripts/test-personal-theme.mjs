@@ -1,0 +1,80 @@
+// Персонализация: проверка темы, CSS-переменных, фона и хранения по учётным записям.
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import ts from 'typescript'
+
+class Store {
+  constructor() { this.map = new Map() }
+  getItem(k) { return this.map.has(k) ? this.map.get(k) : null }
+  setItem(k, v) { this.map.set(k, String(v)) }
+  removeItem(k) { this.map.delete(k) }
+}
+globalThis.localStorage = new Store()
+globalThis.window = { dispatchEvent() {} }
+
+const source = await readFile(new URL('../src/personalTheme.ts', import.meta.url), 'utf8')
+const code = ts.transpileModule(source, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+  fileName: 'personalTheme.ts',
+}).outputText
+const m = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
+
+const theme = {
+  id: 'x', name: 'Своя', mode: 'light',
+  colors: { accent: '#3478F6', background: '#F5F7FB', sidebar: '#FFFFFF', surface: '#FFFFFF', text: '#1C2633' },
+  effects: { panelOpacity: 73, blur: 12, saturation: 140, borderRadius: 16 },
+}
+
+test('тема нормализуется: цвет в нижний регистр, эффекты в пределах', () => {
+  const t = m.normalizeTheme({ ...theme, effects: { panelOpacity: 5, blur: 99, saturation: 10, borderRadius: -4 } })
+  assert.equal(t.colors.accent, '#3478f6')
+  assert.equal(t.effects.panelOpacity, 40)
+  assert.equal(t.effects.blur, 24)
+  assert.equal(t.effects.saturation, 100)
+  assert.equal(t.effects.borderRadius, 0)
+})
+
+test('без акцента или фона тема считается испорченной', () => {
+  assert.equal(m.normalizeTheme({ ...theme, colors: { ...theme.colors, accent: 'red' } }), null)
+  assert.equal(m.normalizeTheme({ ...theme, colors: { ...theme.colors, background: '' } }), null)
+  assert.equal(m.normalizeTheme(null), null)
+})
+
+test('CSS-переменные темы переопределяют палитру программы', () => {
+  const css = m.themeCss(m.normalizeTheme(theme))
+  assert.equal(css['--atom-accent'], '#3478f6')
+  assert.equal(css['--atom-opacity'], '0.73')
+  assert.equal(css['--atom-blur'], '12px')
+  assert.equal(css['--atom-sat'], '140%')
+  assert.equal(css['--atom-radius'], '16px')
+  assert.equal(css['--blue'], '#3478f6')
+  assert.equal(css['--atom-panel-rgb'], '255, 255, 255')
+})
+
+test('фон: цвет, градиент и картинка', () => {
+  assert.equal(m.wallpaperCss({ kind: 'solid', color: '#123456' }), '#123456')
+  assert.equal(m.wallpaperCss({ kind: 'gradient', from: '#111111', to: '#222222', angle: 90 }), 'linear-gradient(90deg, #111111, #222222)')
+  assert.match(m.wallpaperCss({ kind: 'image', img: 'data:image/png;base64,AAAA' }), /^url\("data:image\/png/)
+  assert.equal(m.wallpaperCss({ kind: 'none' }), '')
+})
+
+test('картинка обоев: только растровая data-URL и не больше лимита', () => {
+  assert.equal(m.validWallpaperDataUrl('data:image/png;base64,AAAA'), true)
+  assert.equal(m.validWallpaperDataUrl('data:image/svg+xml;base64,AAAA'), false)
+  assert.equal(m.validWallpaperDataUrl('https://example.org/a.png'), false)
+  assert.equal(m.validWallpaperDataUrl(`data:image/jpeg;base64,${'A'.repeat(1_600_001)}`), false)
+})
+
+test('темы разных учётных записей не смешиваются', () => {
+  globalThis.localStorage = new Store()
+  const a = m.normalizeTheme(theme)
+  const b = m.normalizeTheme({ ...theme, colors: { ...theme.colors, accent: '#00aa00' } })
+  m.saveTheme('ivanov@corp.test', a)
+  m.saveTheme('petrov@corp.test', b)
+  assert.equal(m.loadTheme('ivanov@corp.test').colors.accent, '#3478f6')
+  assert.equal(m.loadTheme('petrov@corp.test').colors.accent, '#00aa00')
+  m.resetTheme('ivanov@corp.test')
+  assert.equal(m.loadTheme('ivanov@corp.test'), null)
+  assert.equal(m.loadTheme('petrov@corp.test').colors.accent, '#00aa00')
+})

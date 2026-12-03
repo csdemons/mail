@@ -81,7 +81,7 @@ export default function SettingsDialog({ setShowSettings, myAddress, account, pr
           {notifyPolicy !== 'full' && <span className="settings-hint">{notifyPolicy === 'none' ? 'Администратор разрешил показывать в уведомлениях только сам факт нового письма или сообщения.' : 'Администратор запретил показывать в уведомлениях тему и текст.'}</span>}
           <button className="text-button" onClick={() => notify('Atom Workspace', 'Так выглядят уведомления о новой почте и сообщениях')}>Показать пример уведомления</button>
         </div>
-        <AppearanceSettings />
+        <AppearanceSettings accountKey={`${account.username}@${account.host}`.toLowerCase()} />
         <ModulesSettings prefs={modules.prefs} onChange={modules.update} />
         <SignaturesSettings set={sigs} onSaved={(set, msg) => { setSigs(set); setNotice(msg) }} />
         <SendingSettings />
