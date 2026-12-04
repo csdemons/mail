@@ -135,7 +135,7 @@ export function themeCss(theme: AtomTheme): Record<string, string> {
   }
 }
 
-/** CSS-фон страницы (цвет, градиент или картинка). */
+/** CSS-фон для превью и правила `background` (не `background-image`). */
 export function wallpaperCss(w: Wallpaper | undefined): string {
   if (!w || w.kind === 'none') return ''
   if (w.kind === 'solid') return w.color
@@ -146,11 +146,14 @@ export function wallpaperCss(w: Wallpaper | undefined): string {
 
 export function applyTheme(theme: AtomTheme | null): void {
   const root = document.documentElement
-  const keys = ['--atom-accent', '--atom-bg', '--atom-panel', '--atom-panel-rgb', '--atom-surface', '--atom-text', '--atom-opacity', '--atom-blur', '--atom-sat', '--atom-radius', '--atom-wallpaper', '--blue', '--accent', '--accent-soft', '--accent-soft2', '--accent-line', '--accent-ink', '--text', '--surface', '--panel']
+  const keys = ['--atom-accent', '--atom-bg', '--atom-panel', '--atom-panel-rgb', '--atom-surface', '--atom-text', '--atom-opacity', '--atom-blur', '--atom-sat', '--atom-radius', '--atom-wallpaper-image', '--atom-wallpaper-color', '--blue', '--accent', '--accent-soft', '--accent-soft2', '--accent-line', '--accent-ink', '--text', '--surface', '--panel']
   keys.forEach((k) => root.style.removeProperty(k))
   document.body.style.backgroundImage = ''
   document.body.style.backgroundSize = ''
+  document.body.style.backgroundPosition = ''
+  document.body.style.backgroundRepeat = ''
   document.body.style.backgroundAttachment = ''
+  document.body.style.backgroundColor = ''
   if (!theme) {
     root.classList.remove('atom-personal')
     root.classList.remove('has-wallpaper')
@@ -158,12 +161,23 @@ export function applyTheme(theme: AtomTheme | null): void {
   }
   const css = themeCss(theme)
   for (const [k, v] of Object.entries(css)) root.style.setProperty(k, v)
-  const bg = wallpaperCss(theme.wallpaper)
-  if (bg) document.body.style.backgroundImage = bg
-  if (theme.wallpaper?.kind === 'image') document.body.style.backgroundSize = 'cover'
-  document.body.style.backgroundAttachment = bg ? 'fixed' : ''
-  root.style.setProperty('--atom-wallpaper', bg || 'none')
-  root.classList.toggle('has-wallpaper', Boolean(bg))
+  const w = theme.wallpaper
+  // background-image принимает только изображение или градиент; сплошной цвет —
+  // отдельным background-color, иначе браузер отбрасывает значение целиком.
+  const image = w?.kind === 'image' && validWallpaperDataUrl(w.img)
+    ? `url("${w.img}")`
+    : w?.kind === 'gradient' ? `linear-gradient(${w.angle}deg, ${w.from}, ${w.to})` : 'none'
+  const solid = w?.kind === 'solid' ? w.color : ''
+  const raster = image.startsWith('url(')
+  document.body.style.backgroundImage = image
+  document.body.style.backgroundSize = raster ? 'cover' : ''
+  document.body.style.backgroundPosition = raster ? 'center' : ''
+  document.body.style.backgroundRepeat = raster ? 'no-repeat' : ''
+  document.body.style.backgroundAttachment = image !== 'none' ? 'fixed' : ''
+  document.body.style.backgroundColor = solid
+  root.style.setProperty('--atom-wallpaper-image', image)
+  root.style.setProperty('--atom-wallpaper-color', solid || 'transparent')
+  root.classList.toggle('has-wallpaper', image !== 'none' || Boolean(solid))
   root.classList.add('atom-personal')
 }
 

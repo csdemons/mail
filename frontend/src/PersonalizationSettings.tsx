@@ -177,7 +177,7 @@ export default function PersonalizationSettings({ accountKey }: { accountKey: st
       {w.kind === 'image' && (
         <div className="theme-image">
           {validWallpaperDataUrl(w.img) ? (
-            <div className="theme-image-preview" style={{ backgroundImage: wallpaperCss(w) }} role="img" aria-label="Фон" />
+            <div className="theme-image-preview" style={{ background: wallpaperCss(w) }} role="img" aria-label="Фон" />
           ) : (
             <p className="settings-hint">Картинка не выбрана — фон остаётся из темы.</p>
           )}

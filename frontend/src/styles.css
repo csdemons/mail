@@ -1926,6 +1926,6 @@ button, .module, .message-row, .filter-chip, .text-button, .icon-button,
 .settings-tabs button:hover { background: var(--hover); color: inherit; }
 .settings-tabs button.active { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent-line); }
 /* Персонализация: фон окна и прозрачность корневого контейнера. */
-:root.atom-personal .app-shell { background-image: var(--atom-wallpaper, none); background-size: cover; background-position: center; background-attachment: fixed; }
+:root.atom-personal .app-shell { background-image: var(--atom-wallpaper-image, none); background-color: var(--atom-wallpaper-color, transparent); background-size: cover; background-position: center; background-repeat: no-repeat; background-attachment: fixed; }
 :root.atom-personal.has-wallpaper .app-shell,
 :root.atom-personal.has-wallpaper .compose-window { background-color: transparent; }
