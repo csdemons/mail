@@ -32,6 +32,9 @@ pub struct AppState {
     update_progress: updater::Progress,
     /// Вход, ожидающий кода TOTP (программа заблокирована): почта не подключена.
     pending: Mutex<Option<Pending>>,
+    /// Поколение сеанса: каждая новая операция входа/выхода делает старые незавершённые
+    /// операции недействительными. Результат устаревшей операции не применяется.
+    generation: Generation,
     /// Новый секрет TOTP, пока пользователь не подтвердил его кодом.
     totp_setup: Mutex<Option<(String, String)>>,
     /// Перебор при настройке (до сохранения секрета).
@@ -227,6 +230,34 @@ impl AppState {
         self.active.lock().await.clone()
     }
 
+    /// Стартует новую операцию входа; возвращает её поколение.
+    fn begin_operation(&self) -> u64 {
+        self.generation.next()
+    }
+
+    /// Актуальна ли операция с этим поколением (не было выхода/переключения).
+    fn is_current(&self, gen: u64) -> bool {
+        self.generation.is_current(gen)
+    }
+
+    /// Кладёт вход, ожидающий TOTP. Предыдущий становится недействительным.
+    async fn set_pending(&self, creds: Credentials, profile: Settings, remember: Option<bool>) -> u64 {
+        let gen = self.begin_operation();
+        *self.pending.lock().await = Some(Pending { creds, profile, remember, gen });
+        gen
+    }
+
+    /// Забирает вход, только если он всё ещё из ожидаемого поколения.
+    async fn take_pending_if(&self, gen: u64) -> Option<Pending> {
+        let mut p = self.pending.lock().await;
+        if p.as_ref().is_some_and(|x| x.gen == gen) { p.take() } else { None }
+    }
+
+    /// Отменяет ожидающий вход (выход, блокировка, переключение).
+    async fn clear_pending(&self) {
+        *self.pending.lock().await = None;
+    }
+
     /// Закрытие главного окна не завершает программу (она в трее).
     pub fn keeps_running(&self) -> bool {
         self.tray.load(Ordering::SeqCst) && self.close_to_tray.load(Ordering::SeqCst)
@@ -239,6 +270,24 @@ struct Pending {
     profile: Settings,
     /// Ручной вход: сохранить пароль (Some(true)), забыть (Some(false)); блокировка — None.
     remember: Option<bool>,
+    /// Поколение, в котором создан этот вход: применяется, только пока оно актуально.
+    gen: u64,
+}
+
+/// Счётчик поколений сеанса. Переходы входа/выхода нумеруются; операция применяет
+/// результат, только если её поколение всё ещё текущее.
+#[derive(Default)]
+pub(crate) struct Generation(AtomicU64);
+
+impl Generation {
+    /// Начинает новую операцию: всё, что начато раньше, становится устаревшим.
+    pub(crate) fn next(&self) -> u64 {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub(crate) fn is_current(&self, gen: u64) -> bool {
+        self.0.load(Ordering::SeqCst) == gen
+    }
 }
 
 fn account_key(username: &str, host: &str) -> String {
@@ -345,6 +394,9 @@ fn offline_possible(app: &AppHandle, key: &str) -> bool {
 
 /// Закрыть сеанс активной учётной записи (контекст убирается из состояния).
 async fn end_session(state: &AppState) {
+    // Всё, что начато до этого момента (вход, разблокировка), больше не применяется.
+    state.begin_operation();
+    state.clear_pending().await;
     state.session.fetch_add(1, Ordering::SeqCst);
     state.jobs.cancel_all();
     state.import_sources.lock().await.clear();
@@ -445,3 +497,28 @@ macro_rules! app_commands {
 }
 
 pub(crate) use app_commands;
+
+#[cfg(test)]
+mod generation_tests {
+    use super::Generation;
+
+    #[test]
+    fn new_operation_invalidates_previous_generation() {
+        let g = Generation::default();
+        let first = g.next();
+        assert!(g.is_current(first));
+        let second = g.next();
+        assert!(!g.is_current(first), "старая операция не должна применяться");
+        assert!(g.is_current(second));
+    }
+
+    #[test]
+    fn stale_generation_is_never_current() {
+        let g = Generation::default();
+        let gen = g.next();
+        g.next();
+        g.next();
+        assert!(!g.is_current(gen));
+        assert!(!g.is_current(0), "нулевое поколение не выдаётся");
+    }
+}

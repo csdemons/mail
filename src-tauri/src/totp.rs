@@ -64,7 +64,12 @@ pub fn apply(stored: &mut Stored, code: &str, now: u64) -> Result<bool> {
 /// Проверка кода с сохранением состояния в системном хранилище. Если сохранить
 /// не удалось — отказ (иначе счётчик ошибок и защита от повтора терялись бы).
 pub fn check_and_record(account: &str, code: &str) -> Result<()> {
-    let mut stored = load(account).ok_or_else(|| AppError::Other("Защита кодом не включена или хранилище паролей недоступно".into()))?;
+    let mut stored = match state(account) {
+        State::Present(s) => s,
+        State::Absent => return Err(AppError::Other("Защита кодом не включена".into())),
+        State::Unavailable(e) => return Err(AppError::Other(format!("Системное хранилище недоступно — проверка кода невозможна: {e}"))),
+        State::Corrupted(e) => return Err(AppError::Other(format!("Данные защиты кодом повреждены — проверка невозможна: {e}"))),
+    };
     let ok = apply(&mut stored, code, unix_now())?;
     store(account, &stored)?;
     if ok {
@@ -78,10 +83,34 @@ fn entry(account: &str) -> keyring::Result<keyring::Entry> {
     keyring::Entry::new(KEYRING_SERVICE, account)
 }
 
-pub fn load(account: &str) -> Option<Stored> {
-    let raw = entry(account).ok()?.get_password().ok()?;
-    serde_json::from_str(&raw).ok()
+/// Состояние защиты кодом. Отсутствие настройки, недоступное хранилище и
+/// повреждённые данные — разные случаи: от них зависит, пускать ли без кода.
+#[derive(Debug)]
+pub enum State {
+    Absent,
+    Present(Stored),
+    Unavailable(String),
+    Corrupted(String),
 }
+
+fn state_from_get(raw: std::result::Result<String, keyring::Error>) -> State {
+    match raw {
+        Ok(s) => match serde_json::from_str::<Stored>(&s) {
+            Ok(v) => State::Present(v),
+            Err(e) => State::Corrupted(e.to_string()),
+        },
+        Err(keyring::Error::NoEntry) => State::Absent,
+        Err(e) => State::Unavailable(e.to_string()),
+    }
+}
+
+pub fn state(account: &str) -> State {
+    match entry(account) {
+        Ok(e) => state_from_get(e.get_password()),
+        Err(e) => State::Unavailable(e.to_string()),
+    }
+}
+
 
 pub fn store(account: &str, s: &Stored) -> Result<()> {
     let raw = serde_json::to_string(s).map_err(|e| AppError::Other(e.to_string()))?;
@@ -256,6 +285,21 @@ impl Throttle {
 mod tests {
     use super::*;
 
+    #[test]
+    fn state_distinguishes_absent_corrupted_and_present() {
+        let good = serde_json::to_string(&Stored {
+            secret: "JBSWY3DPEHPK3PXP".into(),
+            recovery: Vec::new(),
+            last_step: None,
+            throttle: Throttle::default(),
+        })
+        .unwrap();
+        assert!(matches!(state_from_get(Ok(good)), State::Present(_)));
+        assert!(matches!(state_from_get(Ok("{".into())), State::Corrupted(_)));
+        assert!(matches!(state_from_get(Err(keyring::Error::NoEntry)), State::Absent));
+    }
+
+    
     #[test]
     fn rfc6238_sha1_vectors() {
         // RFC 6238, приложение B: секрет "12345678901234567890", 8 цифр → берём младшие 6.

@@ -135,13 +135,13 @@ pub async fn login(
     };
 
     let creds = creds_of(&s, password.clone());
-    if totp::load(&account_key(&s.username, &s.host)).is_some() {
+    if totp_gate(&account_key(&s.username, &s.host))? {
         // Пароль проверяем сразу, а почту подключаем только после кода TOTP.
         imap::connect(&creds).await?.logout().await;
         if let Err(e) = settings::save(&app, &s) {
             log::warn!("settings not saved: {e}");
         }
-        *state.pending.lock().await = Some(Pending { creds, profile: s.clone(), remember: Some(remember) });
+        state.set_pending(creds, s.clone(), Some(remember)).await;
         return Ok(LoginResult { account: Account { locked: true, ..account_of(&s) }, warning: None });
     }
     start_session(&app, &state, creds, s.clone(), false).await?;
@@ -171,6 +171,24 @@ pub async fn login(
     })
 }
 
+/// Нужен ли код и можно ли вообще пускать в программу.
+///
+/// `Ok(false)` — защита не настроена, пускаем по паролю. `Ok(true)` — нужен код.
+/// Ошибки хранилища и повреждённые данные — это не «кода нет», а запрет входа:
+/// иначе сбой хранилища молча снимал бы защиту.
+fn totp_gate(account: &str) -> Result<bool> {
+    match totp::state(account) {
+        totp::State::Absent => Ok(false),
+        totp::State::Present(_) => Ok(true),
+        totp::State::Unavailable(e) => Err(AppError::Other(format!(
+            "Системное хранилище паролей недоступно — вход без проверки кода запрещён. Разблокируйте хранилище и повторите. ({e})"
+        ))),
+        totp::State::Corrupted(e) => Err(AppError::Other(format!(
+            "Данные защиты кодом повреждены — вход запрещён. Войдите по паролю и настройте код заново. ({e})"
+        ))),
+    }
+}
+
 /// Вход с сохранённым паролем. `None` — пароль не сохранён, нужен экран входа.
 #[tauri::command]
 pub async fn auto_login(app: AppHandle, state: State<'_, AppState>) -> Result<Option<Account>> {
@@ -181,9 +199,9 @@ pub async fn auto_login(app: AppHandle, state: State<'_, AppState>) -> Result<Op
         return Ok(None);
     };
     let creds = creds_of(&s, password);
-    if totp::load(&account_key(&s.username, &s.host)).is_some() {
+    if totp_gate(&account_key(&s.username, &s.host))? {
         // Сохранённый пароль используется только после кода из приложения.
-        *state.pending.lock().await = Some(Pending { creds, profile: s.clone(), remember: None });
+        state.set_pending(creds, s.clone(), None).await;
         return Ok(Some(Account { locked: true, ..account_of(&s) }));
     }
     match start_session(&app, &state, creds, s.clone(), true).await {
@@ -505,12 +523,13 @@ pub(crate) async fn check_totp(state: &AppState, account: &str, code: &str) -> R
 #[tauri::command]
 pub async fn totp_status(state: State<'_, AppState>) -> Result<TotpStatus> {
     let account = current_account(&state).await?;
-    let stored = totp::load(&account);
-    Ok(TotpStatus {
-        enabled: stored.is_some(),
-        keyring_available: stored.is_some() || totp::keyring_available(&account),
-        recovery_left: stored.map_or(0, |s| s.recovery.len()),
-    })
+    let stored = totp::state(&account);
+    let (enabled, keyring_available, recovery_left) = match &stored {
+        totp::State::Present(s) => (true, true, s.recovery.len()),
+        totp::State::Absent => (false, totp::keyring_available(&account), 0),
+        totp::State::Unavailable(_) | totp::State::Corrupted(_) => (false, false, 0),
+    };
+    Ok(TotpStatus { enabled, keyring_available, recovery_left })
 }
 
 #[derive(Serialize)]
@@ -563,8 +582,11 @@ pub async fn totp_disable(state: State<'_, AppState>, code: String) -> Result<()
 #[tauri::command]
 pub async fn lock_app(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     let ctx = state.ctx().await?;
-    if totp::load(&ctx.key).is_none() {
-        return Err(AppError::Other("Сначала включите защиту кодом в настройках".into()));
+    match totp::state(&ctx.key) {
+        totp::State::Present(_) => {}
+        totp::State::Absent => return Err(AppError::Other("Сначала включите защиту кодом в настройках".into())),
+        totp::State::Unavailable(e) => return Err(AppError::Other(format!("Хранилище паролей недоступно — блокировка с кодом невозможна: {e}"))),
+        totp::State::Corrupted(e) => return Err(AppError::Other(format!("Данные защиты кодом повреждены — сначала настройте код заново: {e}"))),
     }
     let creds = ctx.creds.clone();
     let profile = ctx.profile().await;
@@ -574,20 +596,28 @@ pub async fn lock_app(app: AppHandle, state: State<'_, AppState>) -> Result<()> 
     // Расшифрованные копии открытых вложений не остаются на время блокировки
     // (выбранные для отправки файлы остаются — письмо продолжат после разблокировки).
     tokio::task::spawn_blocking(|| crate::dragout::wipe_staged(false)).await.ok();
-    *state.pending.lock().await = Some(Pending { creds, profile, remember: None });
+    state.set_pending(creds, profile, None).await;
     Ok(())
 }
 
 /// Разблокировать кодом TOTP (или резервным) и подключить почту.
 #[tauri::command]
 pub async fn totp_unlock(app: AppHandle, state: State<'_, AppState>, code: String) -> Result<LoginResult> {
-    let account = {
+    // Выход и переключение не должны пересекаться с разблокировкой.
+    let _one_at_a_time = state.switching.lock().await;
+    let (gen, account) = {
         let p = state.pending.lock().await;
         let p = p.as_ref().ok_or_else(|| AppError::Other("Программа не заблокирована".into()))?;
-        account_key(&p.creds.username, &p.creds.host)
+        (p.gen, account_key(&p.creds.username, &p.creds.host))
     };
     check_totp(&state, &account, &code).await?;
-    let p = state.pending.lock().await.take().ok_or(AppError::NotLoggedIn)?;
+    // Забираем ровно тот вход, код которого проверили, и только пока поколение текущее.
+    if !state.is_current(gen) {
+        return Err(AppError::Other("Вход отменён: сеанс изменился. Введите код заново.".into()));
+    }
+    let p = state.take_pending_if(gen).await.ok_or_else(|| {
+        AppError::Other("Вход отменён: сеанс изменился. Введите код заново.".into())
+    })?;
     let mut warning = None;
     let online = match start_session(&app, &state, p.creds.clone(), p.profile.clone(), true).await {
         Ok(online) => online,
@@ -598,6 +628,11 @@ pub async fn totp_unlock(app: AppHandle, state: State<'_, AppState>, code: Strin
             return Err(e);
         }
     };
+    // Пока шло подключение, сеанс мог смениться — тогда результат не применяем.
+    if !state.is_current(gen) {
+        end_session(&state).await;
+        return Err(AppError::Other("Вход отменён: сеанс изменился. Введите код заново.".into()));
+    }
     match p.remember {
         Some(true) => {
             if settings::store_password(&p.profile, &p.creds.password).is_err() {
@@ -789,12 +824,12 @@ pub async fn account_switch(app: AppHandle, state: State<'_, AppState>, key: Str
         state.session_passwords.lock().await.insert(account_key(&p.creds.username, &p.creds.host), p.creds.password);
     }
     *state.totp_setup.lock().await = None;
-    if totp::load(&key).is_some() {
+    if totp_gate(&key)? {
         // Учётная запись с защитой кодом: прежний сеанс закрывается целиком, новый
         // откроется только после кода — до этого в памяти нет ничего ни от одной.
         end_session(&state).await;
         settings::save(&app, &s)?;
-        *state.pending.lock().await = Some(Pending { creds, profile: s.clone(), remember: None });
+        state.set_pending(creds, s.clone(), None).await;
         return Ok(LoginResult { account: Account { locked: true, ..account_of(&s) }, warning: None });
     }
     start_session(&app, &state, creds, s.clone(), false).await?;
