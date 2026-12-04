@@ -1919,3 +1919,9 @@ button, .module, .message-row, .filter-chip, .text-button, .icon-button,
 .theme-effects { display: flex; flex-direction: column; gap: 8px; }
 .theme-slider { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .theme-slider input { width: 100%; }
+
+/* Настройки: вкладки вместо длинного списка разделов. */
+.settings-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px; flex-wrap: wrap; padding: 8px 0; margin: 2px 0 6px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.settings-tabs button { border: 1px solid transparent; background: transparent; color: var(--muted); padding: 5px 12px; border-radius: 999px; font-size: 13px; cursor: pointer; }
+.settings-tabs button:hover { background: var(--hover); color: inherit; }
+.settings-tabs button.active { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent-line); }
