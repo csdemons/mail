@@ -71,7 +71,11 @@ export function normalizeTheme(value: unknown): AtomTheme | null {
   if (w?.kind === 'solid' && hex(w.color)) wallpaper = { kind: 'solid', color: hex(w.color) }
   else if (w?.kind === 'gradient' && hex(w.from) && hex(w.to)) {
     wallpaper = { kind: 'gradient', from: hex(w.from), to: hex(w.to), angle: clamp(w.angle, [0, 360], 160) }
-  } else if (w?.kind === 'image' && validWallpaperDataUrl(w.img)) wallpaper = { kind: 'image', img: w.img }
+  } else if (w?.kind === 'image') {
+    // Пустая картинка — ещё не выбранный фон: режим «картинка» сохраняется,
+    // иначе кнопка выбора пропадает сразу после нажатия.
+    if (typeof w.img === 'string' && (w.img === '' || validWallpaperDataUrl(w.img))) wallpaper = { kind: 'image', img: w.img }
+  }
   return {
     id: typeof v.id === 'string' && v.id ? v.id.slice(0, 64) : 'custom',
     name: typeof v.name === 'string' && v.name.trim() ? v.name.trim().slice(0, 60) : 'Своя тема',
@@ -92,6 +96,18 @@ const rgb = (v: string) => {
   return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`
 }
 
+/** Смешивает два цвета: k = 0 — первый, 1 — второй. */
+function mix(a: string, b: string, k: number): string {
+  const na = parseInt(a.slice(1), 16)
+  const nb = parseInt(b.slice(1), 16)
+  const ch = (shift: number) => {
+    const x = (na >> shift) & 255
+    const y = (nb >> shift) & 255
+    return Math.round(x + (y - x) * k).toString(16).padStart(2, '0')
+  }
+  return `#${ch(16)}${ch(8)}${ch(0)}`
+}
+
 /** CSS-переменные темы. Чистая функция — проверяется тестами. */
 export function themeCss(theme: AtomTheme): Record<string, string> {
   const e = theme.effects
@@ -108,7 +124,11 @@ export function themeCss(theme: AtomTheme): Record<string, string> {
     '--atom-radius': `${e.borderRadius}px`,
     // Переопределяем палитру программы, чтобы тема подхватилась везде, где уже есть переменные.
     '--blue': theme.colors.accent,
-    '--accent-ink': theme.colors.accent,
+    '--accent': theme.colors.accent,
+    '--accent-soft': mix(theme.colors.accent, theme.colors.background, 0.88),
+    '--accent-soft2': mix(theme.colors.accent, theme.colors.background, 0.8),
+    '--accent-line': mix(theme.colors.accent, theme.colors.background, 0.55),
+    '--accent-ink': mix(theme.colors.accent, '#000000', 0.15),
     '--text': theme.colors.text,
     '--surface': theme.colors.surface,
     '--panel': theme.colors.sidebar,
@@ -120,18 +140,20 @@ export function wallpaperCss(w: Wallpaper | undefined): string {
   if (!w || w.kind === 'none') return ''
   if (w.kind === 'solid') return w.color
   if (w.kind === 'gradient') return `linear-gradient(${w.angle}deg, ${w.from}, ${w.to})`
+  if (!validWallpaperDataUrl(w.img)) return ''
   return `url("${w.img}") center / cover no-repeat fixed`
 }
 
 export function applyTheme(theme: AtomTheme | null): void {
   const root = document.documentElement
-  const keys = ['--atom-accent', '--atom-bg', '--atom-panel', '--atom-panel-rgb', '--atom-surface', '--atom-text', '--atom-opacity', '--atom-blur', '--atom-sat', '--atom-radius', '--blue', '--accent-ink', '--text', '--surface', '--panel']
+  const keys = ['--atom-accent', '--atom-bg', '--atom-panel', '--atom-panel-rgb', '--atom-surface', '--atom-text', '--atom-opacity', '--atom-blur', '--atom-sat', '--atom-radius', '--atom-wallpaper', '--blue', '--accent', '--accent-soft', '--accent-soft2', '--accent-line', '--accent-ink', '--text', '--surface', '--panel']
   keys.forEach((k) => root.style.removeProperty(k))
   document.body.style.backgroundImage = ''
   document.body.style.backgroundSize = ''
   document.body.style.backgroundAttachment = ''
   if (!theme) {
     root.classList.remove('atom-personal')
+    root.classList.remove('has-wallpaper')
     return
   }
   const css = themeCss(theme)
@@ -140,6 +162,8 @@ export function applyTheme(theme: AtomTheme | null): void {
   if (bg) document.body.style.backgroundImage = bg
   if (theme.wallpaper?.kind === 'image') document.body.style.backgroundSize = 'cover'
   document.body.style.backgroundAttachment = bg ? 'fixed' : ''
+  root.style.setProperty('--atom-wallpaper', bg || 'none')
+  root.classList.toggle('has-wallpaper', Boolean(bg))
   root.classList.add('atom-personal')
 }
 

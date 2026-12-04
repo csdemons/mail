@@ -13,6 +13,16 @@ class Store {
 globalThis.localStorage = new Store()
 globalThis.window = { dispatchEvent() {} }
 
+const styleMap = new Map()
+const classSet = new Set()
+globalThis.document = {
+  documentElement: {
+    style: { setProperty: (k, v) => styleMap.set(k, v), removeProperty: (k) => styleMap.delete(k) },
+    classList: { add: (c) => classSet.add(c), remove: (c) => classSet.delete(c), toggle: (c, on) => (on ? classSet.add(c) : classSet.delete(c)), contains: (c) => classSet.has(c) },
+  },
+  body: { style: {} },
+}
+
 const source = await readFile(new URL('../src/personalTheme.ts', import.meta.url), 'utf8')
 const code = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
@@ -59,6 +69,20 @@ test('фон: цвет, градиент и картинка', () => {
   assert.equal(m.wallpaperCss({ kind: 'none' }), '')
 })
 
+test('режим «картинка» не сбрасывается, пока файл не выбран', () => {
+  const t = m.normalizeTheme({ ...theme, wallpaper: { kind: 'image', img: '' } })
+  assert.equal(t.wallpaper.kind, 'image')
+  assert.equal(m.wallpaperCss(t.wallpaper), '')
+  assert.equal(m.themeCss(t)['--atom-wallpaper'], undefined, 'фон ставит applyTheme, не themeCss')
+})
+
+test('мягкие акценты выводятся из акцента: выделение писем и ссылки', () => {
+  const css = m.themeCss(m.normalizeTheme(theme))
+  assert.match(css['--accent-soft'], /^#[0-9a-f]{6}$/)
+  assert.match(css['--accent-line'], /^#[0-9a-f]{6}$/)
+  assert.equal(css['--accent'], '#3478f6')
+  assert.notEqual(css['--accent-soft'], css['--accent'], 'выделение не должно быть сплошным акцентом')
+})
 test('картинка обоев: только растровая data-URL и не больше лимита', () => {
   assert.equal(m.validWallpaperDataUrl('data:image/png;base64,AAAA'), true)
   assert.equal(m.validWallpaperDataUrl('data:image/svg+xml;base64,AAAA'), false)
@@ -77,4 +101,19 @@ test('темы разных учётных записей не смешиваю�
   m.resetTheme('ivanov@corp.test')
   assert.equal(m.loadTheme('ivanov@corp.test'), null)
   assert.equal(m.loadTheme('petrov@corp.test').colors.accent, '#00aa00')
+})
+
+test('фон-картинка применяется к окну, сброс убирает всё', () => {
+  const t = m.normalizeTheme({ ...theme, wallpaper: { kind: 'image', img: 'data:image/png;base64,AAAA' } })
+  m.applyTheme(t)
+  assert.equal(styleMap.get('--atom-accent'), '#3478f6')
+  assert.match(styleMap.get('--atom-wallpaper'), /^url\("data:image\/png/)
+  assert.equal(classSet.has('atom-personal'), true)
+  assert.equal(classSet.has('has-wallpaper'), true)
+  assert.equal(globalThis.document.body.style.backgroundImage, styleMap.get('--atom-wallpaper'))
+  m.applyTheme(null)
+  assert.equal(classSet.has('atom-personal'), false)
+  assert.equal(classSet.has('has-wallpaper'), false)
+  assert.equal(styleMap.has('--atom-accent'), false)
+  assert.equal(globalThis.document.body.style.backgroundImage, '')
 })

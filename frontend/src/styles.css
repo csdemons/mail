@@ -1925,3 +1925,7 @@ button, .module, .message-row, .filter-chip, .text-button, .icon-button,
 .settings-tabs button { border: 1px solid transparent; background: transparent; color: var(--muted); padding: 5px 12px; border-radius: 999px; font-size: 13px; cursor: pointer; }
 .settings-tabs button:hover { background: var(--hover); color: inherit; }
 .settings-tabs button.active { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent-line); }
+/* Персонализация: фон окна и прозрачность корневого контейнера. */
+:root.atom-personal .app-shell { background-image: var(--atom-wallpaper, none); background-size: cover; background-position: center; background-attachment: fixed; }
+:root.atom-personal.has-wallpaper .app-shell,
+:root.atom-personal.has-wallpaper .compose-window { background-color: transparent; }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { currentThemeAccount, usePersonalTheme } from './usePersonalTheme'
 import {
   Archive, CircleAlert, Flag, Forward, Mail, Minus, Plus, Printer, Reply, ReplyAll, Trash2, X,
 } from 'lucide-react'
@@ -33,6 +34,7 @@ function loadNumber(key: string, fallback: number) {
 
 /** Отдельное окно письма: крупный текст для длинных писем и все действия над письмом. */
 export default function MessageWindow({ folder, uid }: { folder: string; uid: number }) {
+  usePersonalTheme(currentThemeAccount())
   const [detail, setDetail] = useState<MessageDetail | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
