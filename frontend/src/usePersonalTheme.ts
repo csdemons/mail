@@ -6,11 +6,17 @@ import { applyTheme, loadTheme } from './personalTheme'
 import type { AtomTheme } from './personalTheme'
 import { useDarkTheme } from './wallpaper'
 /** Применяет тему текущей учётной записи и перерисовывает её при изменении. */
+/** Ключ учётной записи, к которой применена тема (для окон писем и композера). */
+export function currentThemeAccount(): string {
+  try { return localStorage.getItem('atom.theme.current') ?? '' } catch { return '' }
+}
+
 export function usePersonalTheme(accountKey: string): AtomTheme | null {
   const dark = useDarkTheme()
   const [theme, setTheme] = useState<AtomTheme | null>(() => loadTheme(accountKey))
   const reload = useCallback(() => setTheme(loadTheme(accountKey)), [accountKey])
   useEffect(() => {
+    try { localStorage.setItem('atom.theme.current', accountKey) } catch { /* ignore */ }
     reload()
     window.addEventListener('atom-theme', reload)
     return () => window.removeEventListener('atom-theme', reload)
