@@ -236,7 +236,10 @@ pub async fn attachment_open(app: AppHandle, state: State<'_, AppState>, folder:
 pub async fn attachment_drag_out(app: AppHandle, window: tauri::Window, state: State<'_, AppState>, folder: String, uid: u32, index: usize) -> Result<()> {
     let ctx = state.ctx().await?;
     let (name, data) = attachment(&ctx, &folder, uid, index).await?;
+    // Та же политика, что при открытии/сохранении: формат и метка «файл из интернета».
+    crate::attachment_open::check(&name, crate::attachment_open::Trust::Mail, true)?;
     let path = tokio::task::spawn_blocking(move || crate::dragout::stage(&name, &data)).await.map_err(|e| AppError::Other(e.to_string()))??;
+    crate::dragout::mark_from_internet(&path);
     // E2E (РѕС‚Р»Р°РґРѕС‡РЅР°СЏ СЃР±РѕСЂРєР°): РІ Xvfb РЅРµС‚ РєРЅРѕРїРєРё РјС‹С€Рё, РєРѕС‚РѕСЂСѓСЋ РѕС‚РїСѓСЃС‚СЏС‚, вЂ” СЃРёСЃС‚РµРјРЅРѕРµ
     // РїРµСЂРµС‚Р°СЃРєРёРІР°РЅРёРµ РЅРµ РЅР°С‡РёРЅР°РµРј, РїСЂРѕРІРµСЂСЏРµС‚СЃСЏ РїРѕРґРіРѕС‚РѕРІР»РµРЅРЅС‹Р№ С„Р°Р№Р».
     #[cfg(debug_assertions)]

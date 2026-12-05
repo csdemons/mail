@@ -802,6 +802,10 @@ pub(crate) async fn send_scheduled(ctx: &AccountCtx, folder: &str, uid: u32, tag
         }
         let raw = imap::raw_of(&mut conn, folder, uid).await?;
         let final_raw = smtp::finalize_scheduled(&raw, imap::SEND_AT_HEADER);
+        // Пока шли проверка/захват, сеанс мог закрыться (выход/переключение).
+        if ctx.is_closed() {
+            return Ok(None);
+        }
         match deliver(ctx, &final_raw, None).await {
             Ok(mut r) => {
                 // Сначала отметка «отправлено»: даже если удалить черновик не выйдет,

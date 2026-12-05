@@ -2,6 +2,7 @@
 // перерисовка при смене темы или аккаунта.
 import { useCallback, useEffect, useState } from 'react'
 
+import { applyAppearance } from './appearance'
 import { applyTheme, loadTheme } from './personalTheme'
 import type { AtomTheme } from './personalTheme'
 import { useDarkTheme } from './wallpaper'
@@ -24,7 +25,10 @@ export function usePersonalTheme(accountKey: string): AtomTheme | null {
   useEffect(() => {
     // Порядок с системной темой: личная тема главнее и задаёт свои цвета.
     applyTheme(theme)
-    return () => applyTheme(null)
+    // Личная тема переопределяет --accent*; после её снятия возвращаем акцент
+    // из «Внешний вид», иначе пользовательская настройка пропадает.
+    if (!theme) applyAppearance()
+    return () => { applyTheme(null); applyAppearance() }
   }, [theme, dark])
   return theme
 }

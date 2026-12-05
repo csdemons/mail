@@ -141,6 +141,9 @@ pub async fn login(
         if let Err(e) = settings::save(&app, &s) {
             log::warn!("settings not saved: {e}");
         }
+        // Политика администратора действует и на путь с кодом: не сохранять пароль,
+        // если это запрещено (раньше проверка была только в обычном входе).
+        let remember = remember && crate::policy::load().ui().allow_remember_password;
         state.set_pending(creds, s.clone(), Some(remember)).await;
         return Ok(LoginResult { account: Account { locked: true, ..account_of(&s) }, warning: None });
     }
@@ -624,6 +627,10 @@ pub async fn totp_unlock(app: AppHandle, state: State<'_, AppState>, code: Strin
         Err(e) => {
             if matches!(e, AppError::AuthFailed) && p.remember.is_none() {
                 settings::forget_password(&p.profile);
+            }
+            // Сеть/сервер подвели — вернуть ожидание, чтобы код можно было ввести снова.
+            if state.is_current(gen) {
+                state.restore_pending(p).await;
             }
             return Err(e);
         }

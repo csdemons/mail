@@ -223,7 +223,7 @@ set_due                 msg
 due_list
 templates_list          msg
 template_save           msg
-template_delete
+template_delete msg
 get_policy              msg
 nc_editors
 nc_edit

@@ -253,6 +253,11 @@ impl AppState {
         if p.as_ref().is_some_and(|x| x.gen == gen) { p.take() } else { None }
     }
 
+    /// Возвращает ожидающий вход после неудачной попытки (без смены поколения).
+    async fn restore_pending(&self, p: Pending) {
+        *self.pending.lock().await = Some(p);
+    }
+
     /// Отменяет ожидающий вход (выход, блокировка, переключение).
     async fn clear_pending(&self) {
         *self.pending.lock().await = None;
