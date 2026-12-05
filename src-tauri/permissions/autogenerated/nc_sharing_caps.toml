@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-nc-sharing-caps"
+description = "Enables the nc_sharing_caps command without any pre-configured scope."
+commands.allow = ["nc_sharing_caps"]
+
+[[permission]]
+identifier = "deny-nc-sharing-caps"
+description = "Denies the nc_sharing_caps command without any pre-configured scope."
+commands.deny = ["nc_sharing_caps"]

@@ -249,6 +249,8 @@ function FilePanel({ file, onClose, onChanged, onOpenDir, onSendLinks, onNotice,
   onNotice: (t: string) => void
 }) {
   const [shares, setShares] = useState<NcShare[] | null>(null)
+  // Ограничения сервера Nextcloud: запрет ссылок, пароль, обязательный срок.
+  const [caps, setCaps] = useState<{ publicLinks: boolean; passwordEnforced: boolean; expireEnforced: boolean } | null>(null)
   const [error, setError] = useState('')
   const [password, setPassword] = useState('')
   const [expire, setExpire] = useState('')
@@ -260,6 +262,7 @@ function FilePanel({ file, onClose, onChanged, onOpenDir, onSendLinks, onNotice,
 
   const loadShares = useCallback(async () => {
     try { setShares(await api.ncShares(file.path)) } catch (e) { setShares([]); setError(errorText(e)) }
+  api.ncSharingCaps().then(setCaps).catch(() => setCaps(null))
   }, [file.path])
   useEffect(() => { void loadShares() }, [loadShares])
 
@@ -321,13 +324,17 @@ function FilePanel({ file, onClose, onChanged, onOpenDir, onSendLinks, onNotice,
               <button className="icon-button soft" aria-label="Удалить ссылку" title="Удалить ссылку" onClick={() => void run(async () => { await api.ncShareDelete(s.id); await loadShares(); await onChanged('') })}><Trash2 size={15} /></button>
             </div>
           ))}
-          {linkOpts ? (
+          {caps?.publicLinks === false ? (
+            <span className="settings-hint">Публичные ссылки запрещены администратором Nextcloud.</span>
+          ) : linkOpts ? (
             <div className="share-form">
               <label className="login-field"><span><Lock size={12} /> Пароль (необязательно)</span><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
               <div className="login-field"><span>Действует до (необязательно)</span><DateField label="Действует до" value={expire} min={new Date().toISOString().slice(0, 10)} onChange={setExpire} /></div>
+              {caps?.passwordEnforced && <span className="settings-hint">Сервер требует пароль для публичных ссылок.</span>}
+              {caps?.expireEnforced && <span className="settings-hint">Сервер требует срок — он будет ограничен политикой ShareLinkDays.</span>}
               <div className="settings-actions">
                 <button className="text-button" onClick={() => setLinkOpts(false)}>Отмена</button>
-                <button className="primary-button" disabled={busy} onClick={() => void run(async () => {
+                <button className="primary-button" disabled={busy || (caps?.passwordEnforced === true && !password)} onClick={() => void run(async () => {
                   const s = await api.ncShareLink(file.path, password || null, expire || null)
                   setPassword(''); setExpire(''); setLinkOpts(false); await loadShares(); await onChanged('')
                   if (s.url) void copy(s.url)

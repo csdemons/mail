@@ -214,6 +214,7 @@ export const api = {
   ncFilesDelete: (path: string) => invoke<void>('nc_files_delete', { path }),
   ncFilesRename: (path: string, name: string) => invoke<string>('nc_files_rename', { path, name }),
   ncShares: (path: string) => invoke<NcShare[]>('nc_shares', { path }),
+  ncSharingCaps: () => invoke<{ publicLinks: boolean; passwordEnforced: boolean; expireEnforced: boolean; expireDays: number }>('nc_sharing_caps'),
   ncShareLink: (path: string, password: string | null, expire: string | null) => invoke<NcShare>('nc_share_link', { path, password, expire }),
   ncShareUser: (path: string, uid: string, canEdit: boolean) => invoke<NcShare>('nc_share_user', { path, uid, canEdit }),
   ncShareDelete: (id: string) => invoke<void>('nc_share_delete', { id }),

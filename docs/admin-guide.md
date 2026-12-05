@@ -171,3 +171,31 @@ sudo install -o root -g root -m 644 policy.json /etc/rrcki-mail/policy.json
 
 К каждому релизу приложены `SHA256SUMS.txt` и подпись `SHA256SUMS.txt.sig` (Ed25519), а также
 SBOM (CycloneDX). Команды проверки — в [SECURITY.md](../SECURITY.md#проверка-релиза-вручную).
+
+## Публичные ссылки Nextcloud
+
+Политика `ShareLinkDays` ограничивает срок, который выставляет программа: «Отправить
+ссылкой» переиспользует существующую ссылку только если её срок укладывается в политику
+(не меньше половины срока и не больше него), а ручная публикация обрезает выбранную дату
+до максимума. Но окончательная граница — настройки Nextcloud: они действуют и на ссылки,
+созданные через браузер, и на уже существующие.
+
+Проверить и включить ограничения на сервере (`occ`):
+
+```bash
+# запретить публичные ссылки полностью
+occ config:app:set files_sharing shareapi_allow_links --value=no
+
+# обязательный срок: N дней, в том числе для ссылок из браузера
+occ config:app:set files_sharing shareapi_default_expire_date --value=yes
+occ config:app:set files_sharing shareapi_enforce_expire_date --value=yes
+occ config:app:set files_sharing shareapi_expire_after_n_days --value=30
+
+# обязательный пароль для публичных ссылок
+occ config:app:set files_sharing shareapi_enforce_links_password --value=yes
+```
+
+Приложение читает возможности сервера (`nc_sharing_caps`) и показывает запрет, требование
+пароля и обязательного срока ещё до создания ссылки. Если сервер разрешает ссылки без
+срока или без пароля, клиентская политика остаётся совещательной — включите ограничения
+выше, чтобы они распространялись на все клиенты и браузер.

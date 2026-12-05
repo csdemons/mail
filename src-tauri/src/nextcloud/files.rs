@@ -44,6 +44,15 @@ pub struct NcFile {
 
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
+pub struct SharingCaps {
+    pub public_links: bool,
+    pub password_enforced: bool,
+    pub expire_enforced: bool,
+    pub expire_days: u32,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct NcShare {
     pub id: String,
     /// 0 — пользователь, 1 — группа, 3 — публичная ссылка, 4 — e-mail, 10 — Talk.
@@ -367,32 +376,72 @@ impl Nc {
             .ok_or_else(|| AppError::Other("Nextcloud не сообщил ID файла".into()))
     }
 
-    /// Публичная ссылка для письма: существующая без пароля и со сроком не меньше
-    /// `days`/2 дней — или новая со сроком `days` дней (0 — без срока, по политике).
+    /// Публичная ссылка для письма. Срок существующей ссылки приводится к политике:
+    /// не меньше `days`/2 (иначе письмо «сгорит») и **не больше `days`** — верхняя
+    /// граница обязательна, иначе ссылка, созданная из браузера на год, переиспользовалась бы.
     pub async fn link_for(&self, path: &str, days: u32) -> Result<String> {
         let today = chrono::Local::now().date_naive();
+        let max = (days > 0).then(|| today + chrono::Duration::days(i64::from(days)));
         let min_left = chrono::Duration::days(i64::from(days / 2).max(1));
-        let usable = |s: &NcShare| {
-            s.share_type == 3 && !s.has_password && !s.url.is_empty() && {
-                let exp = chrono::NaiveDate::parse_from_str(s.expiration.get(..10).unwrap_or(""), "%Y-%m-%d").ok();
-                match (days, exp) {
-                    (0, _) => true,
-                    (_, Some(e)) => e - today >= min_left,
-                    (_, None) => false, // ссылка без срока — для письма не используем
-                }
+        let public = self.shares_list(path).await?.into_iter().find(|s| {
+            s.share_type == 3 && !s.has_password && !s.url.is_empty()
+        });
+        if let Some(s) = public {
+            if days == 0 {
+                return Ok(s.url);
             }
-        };
-        if let Some(s) = self.shares_list(path).await?.into_iter().find(usable) {
+            let max = max.expect("days > 0");
+            let exp = chrono::NaiveDate::parse_from_str(s.expiration.get(..10).unwrap_or(""), "%Y-%m-%d").ok();
+            let fits = exp.is_some_and(|e| e >= today + min_left && e <= max);
+            if !fits {
+                // Существующая ссылка выходит за политику — сужаем до максимума
+                // (или продлеваем слишком короткую). Ошибку не скрываем: вернуть
+                // ссылку с нарушением хуже, чем показать её пользователю.
+                self.share_expire(&s.id, Some(&max.format("%Y-%m-%d").to_string())).await?;
+            }
             return Ok(s.url);
         }
-        let expire = (days > 0).then(|| (today + chrono::Duration::days(i64::from(days))).format("%Y-%m-%d").to_string());
+        let expire = max.map(|d| d.format("%Y-%m-%d").to_string());
         Ok(self.share_link(path, None, expire.as_deref()).await?.url)
     }
-
     pub async fn share_user(&self, path: &str, uid: &str, can_edit: bool) -> Result<NcShare> {
         let body = json!({ "path": clean_path(path)?, "shareType": 0, "shareWith": uid, "permissions": if can_edit { 31 } else { 1 } });
         let (_, _, d) = self.ocs(Method::POST, "ocs/v2.php/apps/files_sharing/api/v1/shares", &[("format", "json".into())], Some(body), "Доступ сотруднику").await?;
         Ok(parse_share(&d))
+    }
+
+    /// Возможности общего доступа сервера: запрещены ли публичные ссылки,
+    /// требуются ли пароль и срок. Клиент проверяет это перед публикацией,
+    /// но окончательно политику задаёт сервер (в том числе для ссылок из браузера).
+    pub async fn sharing_caps(&self) -> Result<SharingCaps> {
+        let (_, _, d) = self.ocs(Method::GET, "ocs/v2.php/cloud/capabilities", &[("format", "json".into())], None, "Возможности общего доступа").await?;
+        let fs = &d["capabilities"]["files_sharing"];
+        let public = &fs["public"];
+        let flag = |v: &serde_json::Value| v.as_bool().or_else(|| v.as_str().map(|s| s == "1" || s.eq_ignore_ascii_case("yes"))).unwrap_or(false);
+        let public_links = if public["enabled"].is_null() { true } else { flag(&public["enabled"]) };
+        let expire_days = public["expire_date"]["default"].as_u64()
+            .or_else(|| public["expire_date"]["default"].as_str().and_then(|s| s.parse().ok()))
+            .unwrap_or(0) as u32;
+        Ok(SharingCaps {
+            public_links,
+            password_enforced: flag(&public["password"]["enforced"]),
+            expire_enforced: flag(&public["expire_date"]["enforced"]),
+            expire_days,
+        })
+    }
+
+    /// Срок существующей публичной ссылки: PUT с expireDate (пусто — без срока).
+    pub async fn share_expire(&self, id: &str, expire: Option<&str>) -> Result<()> {
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == ':' || c == '_') {
+            return Err(AppError::Other("Некорректный идентификатор доступа".into()));
+        }
+        let mut body = json!({});
+        body["expireDate"] = match expire {
+            Some(e) if !e.trim().is_empty() => json!(e),
+            _ => serde_json::Value::Null,
+        };
+        self.ocs(Method::PUT, &format!("ocs/v2.php/apps/files_sharing/api/v1/shares/{id}"), &[("format", "json".into())], Some(body), "Срок ссылки").await?;
+        Ok(())
     }
 
     pub async fn share_delete(&self, id: &str) -> Result<()> {
