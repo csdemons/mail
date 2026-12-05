@@ -351,6 +351,16 @@ const RichEditor = forwardRef<RichEditorHandle, Props>(function RichEditor({ ini
         aria-label="Текст письма"
         data-placeholder="Напишите сообщение…"
         onPaste={(e) => { void pasteAll(e) }}
+        onDragOver={(e) => { if (!e.dataTransfer.types.includes('Files')) e.preventDefault() }}
+        onDrop={(e) => {
+          if (e.dataTransfer.files.length > 0) return
+          const html = e.dataTransfer.getData('text/html')
+          if (!html) return
+          e.preventDefault()
+          void api.sanitizeComposerHtml(html)
+            .then((clean) => { document.execCommand('insertHTML', false, clean); onChange?.() })
+            .catch(() => undefined)
+        }}
         onInput={() => onChange?.()}
         onKeyUp={refresh}
         onMouseUp={refresh}

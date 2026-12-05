@@ -53,6 +53,7 @@
     "allow-set-due",
     "allow-templates-list",
     "allow-template-save",
+    "allow-template-delete",
     "allow-get-policy",
     "allow-nc-edit-attachment",
     "allow-close-window",
