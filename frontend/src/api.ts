@@ -89,6 +89,7 @@ export const api = {
   scheduledList: () => invoke<Scheduled[]>('scheduled_list'),
   scheduledSendNow: (folder: string, uid: number, resend = false) => invoke<SendResult>('scheduled_send_now', { folder, uid, resend }),
   scheduledCancel: (folder: string, uid: number) => invoke<void>('scheduled_cancel', { folder, uid }),
+  sanitizeComposerHtml: (html: string) => invoke<string>('sanitize_composer_html', { html }),
   mdnRespond: (folder: string, uid: number, send: boolean) => invoke<void>('mdn_respond', { folder, uid, send }),
   desktopPrefsGet: () => invoke<DesktopPrefs>('desktop_prefs_get'),
   desktopPrefsSet: (prefs: DesktopPrefs) => invoke<void>('desktop_prefs_set', { prefs }),

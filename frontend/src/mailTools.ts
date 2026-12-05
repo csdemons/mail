@@ -20,6 +20,8 @@ export function printMessage(d: MessageDetail) {
   if (w.__E2E_PRINT) { w.__E2E_PRINT.push(doc); return }
   const frame = document.createElement('iframe')
   frame.setAttribute('aria-hidden', 'true')
+  // Печать/PDF: скрипты запрещены; allow-modals нужен для диалога печати.
+  frame.setAttribute('sandbox', 'allow-same-origin allow-modals')
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden'
   frame.srcdoc = doc
   frame.onload = () => {

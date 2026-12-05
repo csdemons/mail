@@ -58,6 +58,7 @@
     "allow-close-window",
     "allow-set-zoom",
     "allow-delete-messages",
-    "allow-forget-attachment"
+    "allow-forget-attachment",
+    "allow-sanitize-composer-html"
   ]
 }

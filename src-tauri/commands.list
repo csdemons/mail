@@ -242,3 +242,4 @@ update_progress
 install_update
 forget_attachment       msg
 nc_sharing_caps
+sanitize_composer_html msg

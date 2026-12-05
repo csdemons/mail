@@ -242,6 +242,7 @@
     "allow-update-progress",
     "allow-install-update",
     "allow-forget-attachment",
-    "allow-nc-sharing-caps"
+    "allow-nc-sharing-caps",
+    "allow-sanitize-composer-html"
   ]
 }
