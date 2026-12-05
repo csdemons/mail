@@ -486,29 +486,25 @@ async fn expunge_uids(conn: &mut Connection, uids: &[u32]) -> Result<()> {
         let _: Vec<_> = conn.imap()?.uid_expunge(uid_set(uids)).await?.try_collect().await?;
         return Ok(());
     }
-    // Без UIDPLUS есть только EXPUNGE, а он удаляет ВСЕ письма папки с \\Deleted —
-    // в том числе помеченные к удалению другим клиентом (Outlook, веб-почта).
-    // Поэтому на время EXPUNGE снимаем \\Deleted с чужих писем и затем возвращаем.
-    let ours: std::collections::HashSet<u32> = uids.iter().copied().collect();
-    let others: Vec<u32> = conn.imap()?.uid_search("DELETED").await?.into_iter().filter(|u| !ours.contains(u)).collect();
-    if !others.is_empty() {
-        let _: Vec<Fetch> = conn.imap()?.uid_store(uid_set(&others), "-FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
+    // Без UIDPLUS выборочного EXPUNGE нет: обычный EXPUNGE удаляет все письма
+    // папки с \Deleted. Чужие флаги не трогаем: снять и вернуть \Deleted у писем
+    // другого клиента нельзя атомарно — он может пометить новое письмо в этом окне,
+    // и EXPUNGE унёс бы его. Вместо этого:
+    //   * есть чужие \Deleted → EXPUNGE не делаем вовсе; наши письма остаются
+    //     помеченными \Deleted и будут убраны клиентом/сервером (данные не теряются);
+    //   * чужих нет → один EXPUNGE сразу после проверки.
+    let deleted: Vec<u32> = conn.imap()?.uid_search("DELETED").await?.into_iter().collect();
+    if foreign_deleted(&deleted, uids) {
+        log::warn!("EXPUNGE пропущен: в папке есть письма, помеченные \\Deleted другим клиентом; свои письма оставлены помеченными");
+        return Ok(());
     }
-    let result: Result<()> = async {
-        let _: Vec<_> = conn.imap()?.expunge().await?.try_collect().await?;
-        Ok(())
-    }
-    .await;
-    if !others.is_empty() {
-        let restored: Result<Vec<Fetch>> = async {
-            Ok(conn.imap()?.uid_store(uid_set(&others), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?)
-        }
-        .await;
-        if let Err(e) = restored {
-            log::warn!("не удалось вернуть \\Deleted письмам {:?}: {e}", others);
-        }
-    }
-    result
+    let _: Vec<_> = conn.imap()?.expunge().await?.try_collect().await?;
+    Ok(())
+}
+
+/// Есть ли в папке письма с \Deleted, которые помечали не мы.
+fn foreign_deleted(deleted: &[u32], ours: &[u32]) -> bool {
+    deleted.iter().any(|u| !ours.contains(u))
 }
 
 /// Перемещает письма в другую папку (UID MOVE, без него — COPY + удаление).
