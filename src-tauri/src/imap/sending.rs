@@ -552,3 +552,16 @@ pub async fn delete_messages(conn: &mut Connection, folder: &str, uids: &[u32], 
 
 // ---------------------------------------------------------------- диагностика
 
+
+#[cfg(test)]
+mod expunge_tests {
+    use super::foreign_deleted;
+
+    #[test]
+    fn expunge_only_when_deleted_set_is_ours() {
+        assert!(!foreign_deleted(&[1, 2], &[1, 2]), "только наши — можно EXPUNGE");
+        assert!(foreign_deleted(&[1, 3], &[1, 2]), "чужое письмо с \\Deleted — EXPUNGE нельзя");
+        assert!(!foreign_deleted(&[], &[1]), "пусто — можно");
+        assert!(!foreign_deleted(&[2], &[1, 2]), "подмножество наших — можно");
+    }
+}
