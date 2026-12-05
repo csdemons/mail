@@ -109,7 +109,9 @@ img, video, picture, svg, canvas, [style*="background-image"], [background] { fi
 `
 
 /** WebView2 (Chromium): обработчики окна в песочнице-рамке работают. */
-const FRAME_SANDBOX = /Windows/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent) ? 'allow-same-origin' : undefined
+// Одна песочница для всех движков: без allow-scripts скрипты письма не работают,
+// allow-same-origin нужен программе, чтобы ловить щелчки по ссылкам и наведение.
+const FRAME_SANDBOX = 'allow-same-origin'
 
 const FRAME_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; connect-src 'none'"
 

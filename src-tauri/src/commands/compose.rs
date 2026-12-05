@@ -1076,6 +1076,13 @@ pub async fn forget_attachment(state: State<'_, AppState>, attachment: String) -
 }
 
 
+/// Очищает HTML, вставляемый в редактор, той же политикой, что и при отправке:
+/// только форматирование, без скриптов, обработчиков, форм и внешних картинок.
+#[tauri::command]
+pub fn sanitize_composer_html(html: String) -> Result<String> {
+    Ok(crate::smtp::sanitize_html(&html))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1158,4 +1165,10 @@ mod tests {
 
         std::fs::remove_dir_all(&dir).ok();
     }
-}
+
+    #[test]
+    fn pasted_html_is_cleaned_before_insert() {
+        let out = sanitize_composer_html("<b>ok</b><img src=x onerror=alert(1)><script>alert(1)</script>".into()).unwrap();
+        assert!(out.contains("<b>ok</b>"), "{out}");
+        assert!(!out.contains("onerror") && !out.contains("script"), "{out}");
+    }}

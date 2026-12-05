@@ -1,4 +1,5 @@
 import ColorPalette from './ColorPalette'
+import { api } from './api'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import {
   AlignCenter, AlignLeft, AlignRight, Bold, Highlighter, IndentDecrease, IndentIncrease, Italic, Link, List,
@@ -265,6 +266,25 @@ const RichEditor = forwardRef<RichEditorHandle, Props>(function RichEditor({ ini
     onNotice?.('Картинки и файлы добавьте кнопкой «Вложить файл».')
   }
 
+  /** Вставка HTML: очистка той же политикой, что при отправке. Без этого
+   *  обработчики (`onerror`, `onclick`) из буфера могли сработать прямо в окне. */
+  async function pasteClean(e: React.ClipboardEvent<HTMLDivElement>) {
+    if (e.clipboardData.files.length > 0) {
+      blockFiles(e)
+      return
+    }
+    const html = e.clipboardData.getData('text/html')
+    if (!html) return
+    const plain = e.clipboardData.getData('text/plain')
+    e.preventDefault()
+    try {
+      const clean = await api.sanitizeComposerHtml(html)
+      document.execCommand('insertHTML', false, clean)
+      onChange?.()
+    } catch {
+      if (plain) document.execCommand('insertText', false, plain)
+    }
+  }
   // mousedown + preventDefault: кнопка не забирает фокус и выделение у текста.
   const btn = (label: string, icon: React.ReactNode, onClick: () => void, active = false) => (
     <button type="button" className={`rt-btn ${active ? 'active' : ''}`} title={label} aria-label={label} aria-pressed={active}
@@ -317,7 +337,7 @@ const RichEditor = forwardRef<RichEditorHandle, Props>(function RichEditor({ ini
         aria-multiline="true"
         aria-label="Текст письма"
         data-placeholder="Напишите сообщение…"
-        onPaste={onPasteFiles ?? blockFiles}
+        onPaste={(e) => { onPasteFiles ? onPasteFiles(e) : void pasteClean(e) }}
         onInput={() => onChange?.()}
         onKeyUp={refresh}
         onMouseUp={refresh}
