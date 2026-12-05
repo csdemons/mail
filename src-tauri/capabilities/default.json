@@ -241,6 +241,7 @@
     "allow-check-update",
     "allow-update-progress",
     "allow-install-update",
-    "allow-forget-attachment"
+    "allow-forget-attachment",
+    "allow-nc-sharing-caps"
   ]
 }
