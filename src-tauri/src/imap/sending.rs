@@ -185,10 +185,38 @@ fn custom_keywords(f: &Fetch) -> Vec<String> {
         .collect()
 }
 
+/// Отложенные письма в «Черновиках» Exchange: у EWS нет IMAP-поиска по заголовку,
+/// поэтому читаем черновики пачкой и разбираем заголовки сами. Без этой ветки
+/// планировщик получал пустой список и письмо оставалось в «Черновиках».
+async fn ews_scheduled(conn: &mut Connection) -> Result<Vec<Scheduled>> {
+    let Some(folder) = role_folder(conn, FolderRole::Drafts).await? else { return Ok(Vec::new()) };
+    let e = conn.ews().expect("ews branch");
+    let page = e.list_messages(&folder, None, 200).await?;
+    let parser = MessageParser::default();
+    let now = chrono::Utc::now().timestamp();
+    let mut out: Vec<Scheduled> = Vec::new();
+    for item in page.items {
+        let Ok(raw) = e.mime(&folder, item.uid).await else { continue };
+        let Some(msg) = parser.parse_headers(&raw) else { continue };
+        let Some(send_at) = msg.header_raw(SEND_AT_HEADER).map(|v| v.trim().to_string()) else { continue };
+        if chrono::DateTime::parse_from_rfc3339(&send_at).is_err() { continue; }
+        let keywords: Vec<String> = item.keywords.iter().map(|k| k.to_ascii_lowercase()).collect();
+        out.push(Scheduled {
+            folder: folder.clone(),
+            uid: item.uid,
+            send_at,
+            subject: msg.subject().unwrap_or_default().to_string(),
+            to: addresses(msg.to()),
+            status: send_status(&keywords, now),
+        });
+    }
+    out.sort_by(|a, b| a.send_at.cmp(&b.send_at));
+    Ok(out)
+}
 /// Письма в «Черновиках», ожидающие отложенной отправки.
 pub async fn scheduled(conn: &mut Connection) -> Result<Vec<Scheduled>> {
     if conn.is_ews() {
-        return Ok(Vec::new());
+        return ews_scheduled(conn).await;
     }
     let Some(folder) = role_folder(conn, FolderRole::Drafts).await? else { return Ok(Vec::new()) };
     conn.ensure_selected(&folder).await?;
@@ -229,6 +257,9 @@ pub async fn scheduled(conn: &mut Connection) -> Result<Vec<Scheduled>> {
 /// (два компьютера) не отправили его дважды: каждая ставит своё ключевое слово,
 /// ждёт и смотрит, чья метка меньше. Возвращает true, если отправляет эта копия.
 pub async fn claim(conn: &mut Connection, folder: &str, uid: u32, token: &str) -> Result<bool> {
+    if conn.is_ews() {
+        return ews_claim(conn, folder, uid, token).await;
+    }
     conn.ensure_selected(folder).await?;
     let _: Vec<Fetch> = conn.imap()?.uid_store(uid.to_string(), format!("+FLAGS.SILENT (atomclaim{token})")).await?.try_collect().await?;
     tokio::time::sleep(std::time::Duration::from_secs(3)).await;
@@ -256,9 +287,42 @@ pub async fn claim(conn: &mut Connection, folder: &str, uid: u32, token: &str) -
     Ok(claims.first().is_some_and(|c| *c == own))
 }
 
+/// Захват отложенного письма в Exchange: метки — ключевые слова EWS, логика свежести та же.
+async fn ews_claim(conn: &mut Connection, folder: &str, uid: u32, token: &str) -> Result<bool> {
+    let own = format!("atomclaim{token}").to_ascii_lowercase();
+    conn.ews().expect("ews branch").set_keyword(folder, &[uid], &own, true).await?;
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    let states = conn.ews().expect("ews branch").folder_flags(folder).await?.1;
+    let Some((_, state)) = states.into_iter().find(|(u, _)| *u == uid) else { return Ok(false) };
+    let keywords: Vec<String> = state.keywords.iter().map(|k| k.to_ascii_lowercase()).collect();
+    let fresh_after = chrono::Utc::now().timestamp() - CLAIM_TTL_SECS;
+    let settled = keywords.iter().any(|k| k == SENT_MARK || k == UNKNOWN_MARK);
+    let interrupted = keywords.iter().any(|k| k.starts_with("atomclaim") && *k != own && claim_time(k).unwrap_or(0) < fresh_after);
+    if settled || interrupted {
+        conn.ews().expect("ews branch").set_keyword(folder, &[uid], &own, false).await?;
+        return Ok(false);
+    }
+    let mut claims: Vec<String> = keywords.into_iter().filter(|k| k.starts_with("atomclaim")).collect();
+    claims.sort();
+    if claims.first().is_some_and(|k| *k == own) { Ok(true) } else {
+        conn.ews().expect("ews branch").set_keyword(folder, &[uid], &own, false).await?;
+        Ok(false)
+    }
+}
 /// Пользователь сам решил отправить письмо с неизвестным результатом ещё раз:
 /// снимаются метка «неизвестно» и все захваты.
 pub async fn clear_send_marks(conn: &mut Connection, folder: &str, uid: u32) -> Result<()> {
+    if conn.is_ews() {
+        let states = conn.ews().expect("ews branch").folder_flags(folder).await?.1;
+        let Some((_, state)) = states.into_iter().find(|(u, _)| *u == uid) else { return Err(AppError::NotFound) };
+        let marks: Vec<String> = state.keywords.into_iter()
+            .filter(|k| k.starts_with("atomclaim") || k == SENT_MARK || k == UNKNOWN_MARK)
+            .collect();
+        for mark in marks {
+            conn.ews().expect("ews branch").set_keyword(folder, &[uid], &mark, false).await?;
+        }
+        return Ok(());
+    }
     conn.ensure_selected(folder).await?;
     let fetches: Vec<Fetch> = conn.imap()?.uid_fetch(uid.to_string(), "(UID FLAGS)").await?.try_collect().await?;
     let Some(f) = fetches.iter().find(|f| f.uid == Some(uid)) else { return Err(AppError::NotFound) };
@@ -563,5 +627,14 @@ mod expunge_tests {
         assert!(foreign_deleted(&[1, 3], &[1, 2]), "чужое письмо с \\Deleted — EXPUNGE нельзя");
         assert!(!foreign_deleted(&[], &[1]), "пусто — можно");
         assert!(!foreign_deleted(&[2], &[1, 2]), "подмножество наших — можно");
+    }
+    #[test]
+    fn ews_scheduler_is_wired() {
+        // Регрессия: раньше в changelog было заявлено про EWS, а scheduled()
+        // для Exchange по-прежнему возвращал пустой список.
+        let src = include_str!("sending.rs");
+        assert!(src.contains("return ews_scheduled(conn).await;"), "scheduled() для EWS должен читать черновики");
+        assert!(src.contains("async fn ews_scheduled("), "нет реализации списка для EWS");
+        assert!(src.contains("return ews_claim(conn, folder, uid, token).await;"), "claim для EWS не подключён");
     }
 }
