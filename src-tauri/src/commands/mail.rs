@@ -1,10 +1,10 @@
-//! Папки и письма: список, чтение, флажки, поиск, сохранённые виды, вложения, перемещение и удаление, спам, отписка, «отложить», общая папка «Входящие».
+﻿//! РџР°РїРєРё Рё РїРёСЃСЊРјР°: СЃРїРёСЃРѕРє, С‡С‚РµРЅРёРµ, С„Р»Р°Р¶РєРё, РїРѕРёСЃРє, СЃРѕС…СЂР°РЅС‘РЅРЅС‹Рµ РІРёРґС‹, РІР»РѕР¶РµРЅРёСЏ, РїРµСЂРµРјРµС‰РµРЅРёРµ Рё СѓРґР°Р»РµРЅРёРµ, СЃРїР°Рј, РѕС‚РїРёСЃРєР°, В«РѕС‚Р»РѕР¶РёС‚СЊВ», РѕР±С‰Р°СЏ РїР°РїРєР° В«Р’С…РѕРґСЏС‰РёРµВ».
 
 use super::*;
 
-/// Мгновенный поиск по индексу: все свои папки, отправитель/получатели/тема,
-/// имена вложений и текст писем, хранимых на компьютере. Запрос — с операторами
-/// (`от:`, `кому:`, `тема:`, `вложение:`, `важные`, `после:`… — см. модуль `search`).
+/// РњРіРЅРѕРІРµРЅРЅС‹Р№ РїРѕРёСЃРє РїРѕ РёРЅРґРµРєСЃСѓ: РІСЃРµ СЃРІРѕРё РїР°РїРєРё, РѕС‚РїСЂР°РІРёС‚РµР»СЊ/РїРѕР»СѓС‡Р°С‚РµР»Рё/С‚РµРјР°,
+/// РёРјРµРЅР° РІР»РѕР¶РµРЅРёР№ Рё С‚РµРєСЃС‚ РїРёСЃРµРј, С…СЂР°РЅРёРјС‹С… РЅР° РєРѕРјРїСЊСЋС‚РµСЂРµ. Р—Р°РїСЂРѕСЃ вЂ” СЃ РѕРїРµСЂР°С‚РѕСЂР°РјРё
+/// (`РѕС‚:`, `РєРѕРјСѓ:`, `С‚РµРјР°:`, `РІР»РѕР¶РµРЅРёРµ:`, `РІР°Р¶РЅС‹Рµ`, `РїРѕСЃР»Рµ:`вЂ¦ вЂ” СЃРј. РјРѕРґСѓР»СЊ `search`).
 #[tauri::command]
 pub async fn search_mail(state: State<'_, AppState>, query: String) -> Result<Vec<imap::MessageSummary>> {
     let ctx = state.ctx().await?;
@@ -16,7 +16,7 @@ pub async fn search_mail(state: State<'_, AppState>, query: String) -> Result<Ve
     tokio::task::spawn_blocking(move || st.search(&q, 300)).await.map_err(|e| AppError::Other(e.to_string()))
 }
 
-/// Письмо по Message-ID среди хранящихся на компьютере (ссылка из карточки Deck и т. п.).
+/// РџРёСЃСЊРјРѕ РїРѕ Message-ID СЃСЂРµРґРё С…СЂР°РЅСЏС‰РёС…СЃСЏ РЅР° РєРѕРјРїСЊСЋС‚РµСЂРµ (СЃСЃС‹Р»РєР° РёР· РєР°СЂС‚РѕС‡РєРё Deck Рё С‚. Рї.).
 #[tauri::command]
 pub async fn mail_by_msgid(state: State<'_, AppState>, msg_id: String) -> Result<Option<imap::MessageSummary>> {
     let ctx = state.ctx().await?;
@@ -30,8 +30,8 @@ pub async fn mail_by_msgid(state: State<'_, AppState>, msg_id: String) -> Result
         .map_err(|e| AppError::Other(e.to_string()))
 }
 
-/// Поиск на сервере по всем своим папкам (без общих ящиков) — отдельным
-/// соединением, чтобы не задерживать остальную работу.
+/// РџРѕРёСЃРє РЅР° СЃРµСЂРІРµСЂРµ РїРѕ РІСЃРµРј СЃРІРѕРёРј РїР°РїРєР°Рј (Р±РµР· РѕР±С‰РёС… СЏС‰РёРєРѕРІ) вЂ” РѕС‚РґРµР»СЊРЅС‹Рј
+/// СЃРѕРµРґРёРЅРµРЅРёРµРј, С‡С‚РѕР±С‹ РЅРµ Р·Р°РґРµСЂР¶РёРІР°С‚СЊ РѕСЃС‚Р°Р»СЊРЅСѓСЋ СЂР°Р±РѕС‚Сѓ.
 pub(crate) async fn server_search(creds: &Credentials, q: &crate::search::Query) -> Result<Vec<imap::MessageSummary>> {
     let mut conn = tokio::time::timeout(Duration::from_secs(20), imap::connect(creds)).await.map_err(|_| AppError::Timeout)??;
     let folders = imap::list_folders(&mut conn).await?;
@@ -58,7 +58,7 @@ pub(crate) async fn server_search(creds: &Credentials, q: &crate::search::Query)
     Ok(out)
 }
 
-/// Поиск по тексту всех писем на сервере (своих папок).
+/// РџРѕРёСЃРє РїРѕ С‚РµРєСЃС‚Сѓ РІСЃРµС… РїРёСЃРµРј РЅР° СЃРµСЂРІРµСЂРµ (СЃРІРѕРёС… РїР°РїРѕРє).
 #[tauri::command]
 pub async fn search_server(state: State<'_, AppState>, query: String) -> Result<Vec<imap::MessageSummary>> {
     let ctx = state.ctx().await?;
@@ -69,7 +69,7 @@ pub async fn search_server(state: State<'_, AppState>, query: String) -> Result<
     server_search(&ctx.creds, &q).await
 }
 
-/// Сохранённый поиск: запрос с операторами и где искать (`current` | `all`).
+/// РЎРѕС…СЂР°РЅС‘РЅРЅС‹Р№ РїРѕРёСЃРє: Р·Р°РїСЂРѕСЃ СЃ РѕРїРµСЂР°С‚РѕСЂР°РјРё Рё РіРґРµ РёСЃРєР°С‚СЊ (`current` | `all`).
 #[derive(Serialize, serde::Deserialize, Clone)]
 pub struct SavedView {
     pub(crate) id: String,
@@ -82,7 +82,7 @@ pub(crate) fn views_path(app: &AppHandle) -> Result<PathBuf> {
     Ok(host::config_dir(app)?.join("views.json"))
 }
 
-/// Сохранённые поиски пользователя (общие для всех его учётных записей).
+/// РЎРѕС…СЂР°РЅС‘РЅРЅС‹Рµ РїРѕРёСЃРєРё РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ (РѕР±С‰РёРµ РґР»СЏ РІСЃРµС… РµРіРѕ СѓС‡С‘С‚РЅС‹С… Р·Р°РїРёСЃРµР№).
 #[tauri::command]
 pub fn views_get(app: AppHandle) -> Result<Vec<SavedView>> {
     let Ok(raw) = std::fs::read(views_path(&app)?) else { return Ok(Vec::new()) };
@@ -92,19 +92,19 @@ pub fn views_get(app: AppHandle) -> Result<Vec<SavedView>> {
 #[tauri::command]
 pub fn views_save(app: AppHandle, views: Vec<SavedView>) -> Result<()> {
     if views.len() > 50 {
-        return Err(AppError::Other("Не больше 50 сохранённых поисков".into()));
+        return Err(AppError::Other("РќРµ Р±РѕР»СЊС€Рµ 50 СЃРѕС…СЂР°РЅС‘РЅРЅС‹С… РїРѕРёСЃРєРѕРІ".into()));
     }
     for v in &views {
         if v.name.trim().is_empty() || v.name.chars().count() > 60 || v.query.chars().count() > 500 || v.id.len() > 40 || !matches!(v.scope.as_str(), "current" | "all") {
-            return Err(AppError::Other(format!("Некорректный сохранённый поиск «{}»", v.name.chars().take(60).collect::<String>())));
+            return Err(AppError::Other(format!("РќРµРєРѕСЂСЂРµРєС‚РЅС‹Р№ СЃРѕС…СЂР°РЅС‘РЅРЅС‹Р№ РїРѕРёСЃРє В«{}В»", v.name.chars().take(60).collect::<String>())));
         }
     }
     let raw = serde_json::to_vec_pretty(&views).map_err(|e| AppError::Other(e.to_string()))?;
     settings::write_private(&views_path(&app)?, &raw)
 }
 
-/// Поиск в других подключённых учётных записях (на их серверах). Каждая — своим
-/// соединением, с её паролем; учётные записи, которые не ответили, перечислены в `errors`.
+/// РџРѕРёСЃРє РІ РґСЂСѓРіРёС… РїРѕРґРєР»СЋС‡С‘РЅРЅС‹С… СѓС‡С‘С‚РЅС‹С… Р·Р°РїРёСЃСЏС… (РЅР° РёС… СЃРµСЂРІРµСЂР°С…). РљР°Р¶РґР°СЏ вЂ” СЃРІРѕРёРј
+/// СЃРѕРµРґРёРЅРµРЅРёРµРј, СЃ РµС‘ РїР°СЂРѕР»РµРј; СѓС‡С‘С‚РЅС‹Рµ Р·Р°РїРёСЃРё, РєРѕС‚РѕСЂС‹Рµ РЅРµ РѕС‚РІРµС‚РёР»Рё, РїРµСЂРµС‡РёСЃР»РµРЅС‹ РІ `errors`.
 #[tauri::command]
 pub async fn search_others(app: AppHandle, state: State<'_, AppState>, query: String) -> Result<UnifiedInbox> {
     state.ctx().await?;
@@ -120,7 +120,7 @@ pub async fn search_others(app: AppHandle, state: State<'_, AppState>, query: St
             continue;
         }
         let Some(password) = password_of(&state, &s).await else {
-            errors.push(format!("{}: пароль не сохранён", s.email()));
+            errors.push(format!("{}: РїР°СЂРѕР»СЊ РЅРµ СЃРѕС…СЂР°РЅС‘РЅ", s.email()));
             continue;
         };
         match server_search(&creds_of(&s, password), &q).await {
@@ -139,7 +139,7 @@ pub async fn list_folders(state: State<'_, AppState>) -> Result<Vec<Folder>> {
     let ctx = state.ctx().await?;
     let folders = match with_ctx!(ctx, c => imap::list_folders(c)) {
         Ok(f) => f,
-        // Без связи — список папок с компьютера.
+        // Р‘РµР· СЃРІСЏР·Рё вЂ” СЃРїРёСЃРѕРє РїР°РїРѕРє СЃ РєРѕРјРїСЊСЋС‚РµСЂР°.
         Err(e) if e.is_offline() => match local(&ctx).await.and_then(|st| st.folders()) {
             Some(f) => return Ok(f),
             None => return Err(e),
@@ -162,7 +162,7 @@ pub async fn list_messages(
     let ctx = state.ctx().await?;
     let page = match with_ctx!(ctx, c => imap::list_messages(c, &folder, before_uid, limit)) {
         Ok(p) => p,
-        // Без связи — письма из индекса на компьютере.
+        // Р‘РµР· СЃРІСЏР·Рё вЂ” РїРёСЃСЊРјР° РёР· РёРЅРґРµРєСЃР° РЅР° РєРѕРјРїСЊСЋС‚РµСЂРµ.
         Err(e) if e.is_offline() => match local(&ctx).await.and_then(|st| st.page(&folder, before_uid, limit.clamp(1, 200) as usize)) {
             Some(p) => return Ok(p),
             None => return Err(e),
@@ -177,8 +177,8 @@ pub async fn list_messages(
     Ok(page)
 }
 
-/// Пересылка: вложения исходного письма становятся вложениями нового — как
-/// файлы, выбранные в диалоге (в личном временном каталоге, убираются после отправки).
+/// РџРµСЂРµСЃС‹Р»РєР°: РІР»РѕР¶РµРЅРёСЏ РёСЃС…РѕРґРЅРѕРіРѕ РїРёСЃСЊРјР° СЃС‚Р°РЅРѕРІСЏС‚СЃСЏ РІР»РѕР¶РµРЅРёСЏРјРё РЅРѕРІРѕРіРѕ вЂ” РєР°Рє
+/// С„Р°Р№Р»С‹, РІС‹Р±СЂР°РЅРЅС‹Рµ РІ РґРёР°Р»РѕРіРµ (РІ Р»РёС‡РЅРѕРј РІСЂРµРјРµРЅРЅРѕРј РєР°С‚Р°Р»РѕРіРµ, СѓР±РёСЂР°СЋС‚СЃСЏ РїРѕСЃР»Рµ РѕС‚РїСЂР°РІРєРё).
 #[tauri::command]
 pub async fn forward_attachments(state: State<'_, AppState>, folder: String, uid: u32) -> Result<Vec<PickedFile>> {
     let ctx = state.ctx().await?;
@@ -189,14 +189,14 @@ pub async fn forward_attachments(state: State<'_, AppState>, folder: String, uid
     let parts = tokio::task::spawn_blocking(move || imap::attachments_in(&raw)).await.map_err(|e| AppError::Other(e.to_string()))??;
     let total: u64 = parts.iter().map(|(_, d)| d.len() as u64).sum();
     if total > MAX_OUTGOING_MB * 1024 * 1024 {
-        return Err(AppError::Other(format!("Вложения письма больше {MAX_OUTGOING_MB} МБ — почтовый сервер их не примет; отправьте их ссылкой Nextcloud")));
+        return Err(AppError::Other(format!("Р’Р»РѕР¶РµРЅРёСЏ РїРёСЃСЊРјР° Р±РѕР»СЊС€Рµ {MAX_OUTGOING_MB} РњР‘ вЂ” РїРѕС‡С‚РѕРІС‹Р№ СЃРµСЂРІРµСЂ РёС… РЅРµ РїСЂРёРјРµС‚; РѕС‚РїСЂР°РІСЊС‚Рµ РёС… СЃСЃС‹Р»РєРѕР№ Nextcloud")));
     }
     let mut out = Vec::new();
     for (name, data) in parts {
         let safe = imap::sanitize_filename(&name);
         let safe = if safe.is_empty() { "file".to_string() } else { safe };
-        // Свой каталог на каждый файл: одинаковые имена не мешают, после отправки
-        // каталог убирается вместе с файлом (`forget_picked`).
+        // РЎРІРѕР№ РєР°С‚Р°Р»РѕРі РЅР° РєР°Р¶РґС‹Р№ С„Р°Р№Р»: РѕРґРёРЅР°РєРѕРІС‹Рµ РёРјРµРЅР° РЅРµ РјРµС€Р°СЋС‚, РїРѕСЃР»Рµ РѕС‚РїСЂР°РІРєРё
+        // РєР°С‚Р°Р»РѕРі СѓР±РёСЂР°РµС‚СЃСЏ РІРјРµСЃС‚Рµ СЃ С„Р°Р№Р»РѕРј (`forget_picked`).
         let dir = crate::updater::private_dir("drop")?;
         let path = dir.join(&safe);
         {
@@ -211,17 +211,17 @@ pub async fn forward_attachments(state: State<'_, AppState>, folder: String, uid
     Ok(out)
 }
 
-/// Вложение — в программе компьютера (двойной щелчок): копия в личном временном
-/// каталоге, затем открытие программой по умолчанию. Только документы, таблицы,
-/// картинки и т. п. — исполняемые файлы так не открываются.
+/// Р’Р»РѕР¶РµРЅРёРµ вЂ” РІ РїСЂРѕРіСЂР°РјРјРµ РєРѕРјРїСЊСЋС‚РµСЂР° (РґРІРѕР№РЅРѕР№ С‰РµР»С‡РѕРє): РєРѕРїРёСЏ РІ Р»РёС‡РЅРѕРј РІСЂРµРјРµРЅРЅРѕРј
+/// РєР°С‚Р°Р»РѕРіРµ, Р·Р°С‚РµРј РѕС‚РєСЂС‹С‚РёРµ РїСЂРѕРіСЂР°РјРјРѕР№ РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ. РўРѕР»СЊРєРѕ РґРѕРєСѓРјРµРЅС‚С‹, С‚Р°Р±Р»РёС†С‹,
+/// РєР°СЂС‚РёРЅРєРё Рё С‚. Рї. вЂ” РёСЃРїРѕР»РЅСЏРµРјС‹Рµ С„Р°Р№Р»С‹ С‚Р°Рє РЅРµ РѕС‚РєСЂС‹РІР°СЋС‚СЃСЏ.
 #[tauri::command]
 pub async fn attachment_open(app: AppHandle, state: State<'_, AppState>, folder: String, uid: u32, index: usize, allow_macros: Option<bool>) -> Result<String> {
     let ctx = state.ctx().await?;
     let (name, data) = attachment(&ctx, &folder, uid, index).await?;
-    // Единая политика открытия вложений: форматы, макросы и метка «из интернета».
+    // Р•РґРёРЅР°СЏ РїРѕР»РёС‚РёРєР° РѕС‚РєСЂС‹С‚РёСЏ РІР»РѕР¶РµРЅРёР№: С„РѕСЂРјР°С‚С‹, РјР°РєСЂРѕСЃС‹ Рё РјРµС‚РєР° В«РёР· РёРЅС‚РµСЂРЅРµС‚Р°В».
     crate::attachment_open::check(&name, crate::attachment_open::Trust::Mail, allow_macros == Some(true))?;
     let path = tokio::task::spawn_blocking(move || crate::dragout::stage_for_open(&name, &data)).await.map_err(|e| AppError::Other(e.to_string()))??;
-    // E2E (отладочная сборка): программу не запускаем — проверяется подготовленный файл.
+    // E2E (РѕС‚Р»Р°РґРѕС‡РЅР°СЏ СЃР±РѕСЂРєР°): РїСЂРѕРіСЂР°РјРјСѓ РЅРµ Р·Р°РїСѓСЃРєР°РµРј вЂ” РїСЂРѕРІРµСЂСЏРµС‚СЃСЏ РїРѕРґРіРѕС‚РѕРІР»РµРЅРЅС‹Р№ С„Р°Р№Р».
     #[cfg(debug_assertions)]
     if std::env::var_os("RRCKI_E2E_SAVE_DIR").is_some() {
         return Ok(path.to_string_lossy().into_owned());
@@ -230,15 +230,15 @@ pub async fn attachment_open(app: AppHandle, state: State<'_, AppState>, folder:
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// Перетаскивание вложения из письма в папку компьютера: копия во временном
-/// каталоге, затем системное перетаскивание из окна, где начали тянуть.
+/// РџРµСЂРµС‚Р°СЃРєРёРІР°РЅРёРµ РІР»РѕР¶РµРЅРёСЏ РёР· РїРёСЃСЊРјР° РІ РїР°РїРєСѓ РєРѕРјРїСЊСЋС‚РµСЂР°: РєРѕРїРёСЏ РІРѕ РІСЂРµРјРµРЅРЅРѕРј
+/// РєР°С‚Р°Р»РѕРіРµ, Р·Р°С‚РµРј СЃРёСЃС‚РµРјРЅРѕРµ РїРµСЂРµС‚Р°СЃРєРёРІР°РЅРёРµ РёР· РѕРєРЅР°, РіРґРµ РЅР°С‡Р°Р»Рё С‚СЏРЅСѓС‚СЊ.
 #[tauri::command]
 pub async fn attachment_drag_out(app: AppHandle, window: tauri::Window, state: State<'_, AppState>, folder: String, uid: u32, index: usize) -> Result<()> {
     let ctx = state.ctx().await?;
     let (name, data) = attachment(&ctx, &folder, uid, index).await?;
     let path = tokio::task::spawn_blocking(move || crate::dragout::stage(&name, &data)).await.map_err(|e| AppError::Other(e.to_string()))??;
-    // E2E (отладочная сборка): в Xvfb нет кнопки мыши, которую отпустят, — системное
-    // перетаскивание не начинаем, проверяется подготовленный файл.
+    // E2E (РѕС‚Р»Р°РґРѕС‡РЅР°СЏ СЃР±РѕСЂРєР°): РІ Xvfb РЅРµС‚ РєРЅРѕРїРєРё РјС‹С€Рё, РєРѕС‚РѕСЂСѓСЋ РѕС‚РїСѓСЃС‚СЏС‚, вЂ” СЃРёСЃС‚РµРјРЅРѕРµ
+    // РїРµСЂРµС‚Р°СЃРєРёРІР°РЅРёРµ РЅРµ РЅР°С‡РёРЅР°РµРј, РїСЂРѕРІРµСЂСЏРµС‚СЃСЏ РїРѕРґРіРѕС‚РѕРІР»РµРЅРЅС‹Р№ С„Р°Р№Р».
     #[cfg(debug_assertions)]
     if std::env::var_os("RRCKI_E2E_SAVE_DIR").is_some() {
         return Ok(());
@@ -247,8 +247,8 @@ pub async fn attachment_drag_out(app: AppHandle, window: tauri::Window, state: S
     tokio::task::spawn_blocking(move || host::start_drag_out(&app, &label, vec![path])).await.map_err(|e| AppError::Other(e.to_string()))?
 }
 
-/// «Это спам» — в «Спам» с меткой $Junk; «Не спам» — во «Входящие» с меткой $NotJunk
-/// (метки понимают фильтры спама сервера и Thunderbird).
+/// В«Р­С‚Рѕ СЃРїР°РјВ» вЂ” РІ В«РЎРїР°РјВ» СЃ РјРµС‚РєРѕР№ $Junk; В«РќРµ СЃРїР°РјВ» вЂ” РІРѕ В«Р’С…РѕРґСЏС‰РёРµВ» СЃ РјРµС‚РєРѕР№ $NotJunk
+/// (РјРµС‚РєРё РїРѕРЅРёРјР°СЋС‚ С„РёР»СЊС‚СЂС‹ СЃРїР°РјР° СЃРµСЂРІРµСЂР° Рё Thunderbird).
 #[tauri::command]
 pub async fn mark_spam(state: State<'_, AppState>, folder: String, uids: Vec<u32>, spam: bool) -> Result<String> {
     let ctx = state.ctx().await?;
@@ -271,30 +271,35 @@ pub async fn mark_spam(state: State<'_, AppState>, folder: String, uids: Vec<u32
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnsubscribeResult {
-    /// Готово (одним запросом или письмом).
+    /// Р“РѕС‚РѕРІРѕ (РѕРґРЅРёРј Р·Р°РїСЂРѕСЃРѕРј РёР»Рё РїРёСЃСЊРјРѕРј).
     pub(crate) done: bool,
-    /// Отписка только на сайте рассылки — адрес для браузера.
+    /// РћС‚РїРёСЃРєР° С‚РѕР»СЊРєРѕ РЅР° СЃР°Р№С‚Рµ СЂР°СЃСЃС‹Р»РєРё вЂ” Р°РґСЂРµСЃ РґР»СЏ Р±СЂР°СѓР·РµСЂР°.
     pub(crate) open_url: Option<String>,
     pub(crate) how: String,
 }
 
-/// Отписаться от рассылки: RFC 8058 (один POST, без браузера), иначе письмом
-/// на адрес отписки, иначе — ссылка для браузера.
+/// РћС‚РїРёСЃР°С‚СЊСЃСЏ РѕС‚ СЂР°СЃСЃС‹Р»РєРё: RFC 8058 (РѕРґРёРЅ POST, Р±РµР· Р±СЂР°СѓР·РµСЂР°), РёРЅР°С‡Рµ РїРёСЃСЊРјРѕРј
+/// РЅР° Р°РґСЂРµСЃ РѕС‚РїРёСЃРєРё, РёРЅР°С‡Рµ вЂ” СЃСЃС‹Р»РєР° РґР»СЏ Р±СЂР°СѓР·РµСЂР°.
 #[tauri::command]
-pub async fn unsubscribe(state: State<'_, AppState>, folder: String, uid: u32) -> Result<UnsubscribeResult> {
+pub async fn unsubscribe(state: State<'_, AppState>, folder: String, uid: u32, confirm: Option<bool>) -> Result<UnsubscribeResult> {
     let ctx = state.ctx().await?;
     let raw = match local_raw(&ctx, &folder, uid).await {
         Some(r) => r,
         None => with_conn!(state, c => imap::raw_of(c, &folder, uid))?,
     };
     let msg = mail_parser::MessageParser::default().parse_headers(&raw).ok_or(AppError::NotFound)?;
-    let u = imap::unsubscribe_of(&msg).ok_or_else(|| AppError::Other("В письме нет способа отписаться".into()))?;
-    if let (true, Some(link)) = (u.one_click, u.https.as_deref()) {
-        let url = url::Url::parse(link).map_err(|_| AppError::Other("Некорректная ссылка отписки".into()))?;
-        // Тот же контроль, что и для картинок: только публичный интернет, без перенаправлений.
+    let u = imap::unsubscribe_of(&msg).ok_or_else(|| AppError::Other("Р’ РїРёСЃСЊРјРµ РЅРµС‚ СЃРїРѕСЃРѕР±Р° РѕС‚РїРёСЃР°С‚СЊСЃСЏ".into()))?;
+    // RFC 8058: РѕРґРЅРёРј POST. DKIM РІ СЂР°Р·Р±РѕСЂРµ Р·Р°РіРѕР»РѕРІРєРѕРІ РЅРµ РїСЂРѕРІРµСЂСЏРµС‚СЃСЏ, РїРѕСЌС‚РѕРјСѓ
+    // Р·Р°РїСЂРѕСЃ РґРµР»Р°РµРј С‚РѕР»СЊРєРѕ РїРѕСЃР»Рµ СЏРІРЅРѕРіРѕ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёСЏ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ.
+    if u.one_click && confirm != Some(true) {
+        return Ok(UnsubscribeResult { done: false, open_url: u.https.clone(), how: "С‚СЂРµР±СѓРµС‚СЃСЏ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ".into() });
+    }
+    if let (true, Some(link)) = (u.one_click && confirm == Some(true), u.https.as_deref()) {
+        let url = url::Url::parse(link).map_err(|_| AppError::Other("РќРµРєРѕСЂСЂРµРєС‚РЅР°СЏ СЃСЃС‹Р»РєР° РѕС‚РїРёСЃРєРё".into()))?;
+        // РўРѕС‚ Р¶Рµ РєРѕРЅС‚СЂРѕР»СЊ, С‡С‚Рѕ Рё РґР»СЏ РєР°СЂС‚РёРЅРѕРє: С‚РѕР»СЊРєРѕ РїСѓР±Р»РёС‡РЅС‹Р№ РёРЅС‚РµСЂРЅРµС‚, Р±РµР· РїРµСЂРµРЅР°РїСЂР°РІР»РµРЅРёР№.
         let policy = crate::policy::load();
         let host = url.host_str().unwrap_or_default().trim_start_matches('[').trim_end_matches(']').to_string();
-        // E2E: сервер рассылки — мок на localhost (в релизе только публичные адреса).
+        // E2E: СЃРµСЂРІРµСЂ СЂР°СЃСЃС‹Р»РєРё вЂ” РјРѕРє РЅР° localhost (РІ СЂРµР»РёР·Рµ С‚РѕР»СЊРєРѕ РїСѓР±Р»РёС‡РЅС‹Рµ Р°РґСЂРµСЃР°).
         let allow_local = cfg!(debug_assertions) && std::env::var_os("RRCKI_E2E_ALLOW_LOCAL_IMAGES").is_some();
         if let Some(addrs) = crate::html::resolve_public(&url, allow_local, &policy).await {
             for addr in addrs {
@@ -309,8 +314,9 @@ pub async fn unsubscribe(state: State<'_, AppState>, folder: String, uid: u32) -
                     .body("List-Unsubscribe=One-Click")
                     .send()
                     .await;
-                if resp.as_ref().is_ok_and(|r| r.status().is_success() || r.status().is_redirection()) {
-                    return Ok(UnsubscribeResult { done: true, open_url: None, how: "запросом на сервер рассылки".into() });
+                // 3xx вЂ” РЅРµ СѓСЃРїРµС…: СЃРµСЂРІРµСЂ РїРµСЂРµРЅР°РїСЂР°РІРёР», РѕС‚РїРёСЃРєР° РЅРµ РїРѕРґС‚РІРµСЂР¶РґРµРЅР°.
+                if resp.as_ref().is_ok_and(|r| r.status().is_success()) {
+                    return Ok(UnsubscribeResult { done: true, open_url: None, how: "Р·Р°РїСЂРѕСЃРѕРј РЅР° СЃРµСЂРІРµСЂ СЂР°СЃСЃС‹Р»РєРё".into() });
                 }
             }
         }
@@ -341,21 +347,21 @@ pub async fn unsubscribe(state: State<'_, AppState>, folder: String, uid: u32) -
         } else {
             smtp::send(&profile.smtp_host, profile.smtp_port, &creds.username, &creds.password, &message).await?;
         }
-        return Ok(UnsubscribeResult { done: true, open_url: None, how: "письмом на адрес отписки".into() });
+        return Ok(UnsubscribeResult { done: true, open_url: None, how: "РїРёСЃСЊРјРѕРј РЅР° Р°РґСЂРµСЃ РѕС‚РїРёСЃРєРё".into() });
     }
-    Ok(UnsubscribeResult { done: false, open_url: u.https, how: "на сайте рассылки".into() })
+    Ok(UnsubscribeResult { done: false, open_url: u.https, how: "РЅР° СЃР°Р№С‚Рµ СЂР°СЃСЃС‹Р»РєРё".into() })
 }
 
-/// «Отложить»: письма уходят в папку «Отложенные» и в срок возвращаются во «Входящие»
-/// непрочитанными (срок — ключевое слово на сервере, видно на всех компьютерах).
+/// В«РћС‚Р»РѕР¶РёС‚СЊВ»: РїРёСЃСЊРјР° СѓС…РѕРґСЏС‚ РІ РїР°РїРєСѓ В«РћС‚Р»РѕР¶РµРЅРЅС‹РµВ» Рё РІ СЃСЂРѕРє РІРѕР·РІСЂР°С‰Р°СЋС‚СЃСЏ РІРѕ В«Р’С…РѕРґСЏС‰РёРµВ»
+/// РЅРµРїСЂРѕС‡РёС‚Р°РЅРЅС‹РјРё (СЃСЂРѕРє вЂ” РєР»СЋС‡РµРІРѕРµ СЃР»РѕРІРѕ РЅР° СЃРµСЂРІРµСЂРµ, РІРёРґРЅРѕ РЅР° РІСЃРµС… РєРѕРјРїСЊСЋС‚РµСЂР°С…).
 #[tauri::command]
 pub async fn snooze(state: State<'_, AppState>, folder: String, uids: Vec<u32>, until: String) -> Result<String> {
     let ctx = state.ctx().await?;
-    let at = chrono::DateTime::parse_from_rfc3339(&until).map_err(|_| AppError::Other("Некорректное время".into()))?.with_timezone(&chrono::Utc);
+    let at = chrono::DateTime::parse_from_rfc3339(&until).map_err(|_| AppError::Other("РќРµРєРѕСЂСЂРµРєС‚РЅРѕРµ РІСЂРµРјСЏ".into()))?.with_timezone(&chrono::Utc);
     if at <= chrono::Utc::now() {
-        return Err(AppError::Other("Выберите время в будущем".into()));
+        return Err(AppError::Other("Р’С‹Р±РµСЂРёС‚Рµ РІСЂРµРјСЏ РІ Р±СѓРґСѓС‰РµРј".into()));
     }
-    // Срок — с точностью до минуты, округляется вверх (не раньше выбранного времени).
+    // РЎСЂРѕРє вЂ” СЃ С‚РѕС‡РЅРѕСЃС‚СЊСЋ РґРѕ РјРёРЅСѓС‚С‹, РѕРєСЂСѓРіР»СЏРµС‚СЃСЏ РІРІРµСЂС… (РЅРµ СЂР°РЅСЊС€Рµ РІС‹Р±СЂР°РЅРЅРѕРіРѕ РІСЂРµРјРµРЅРё).
     let at = if at.timestamp() % 60 == 0 { at } else { at + chrono::Duration::seconds(60 - at.timestamp() % 60) };
     let kw = format!("{}{}", imap::SNOOZE_PREFIX, at.format("%Y%m%d%H%M"));
     let target = with_conn!(once state, c => async {
@@ -373,7 +379,7 @@ pub async fn snooze(state: State<'_, AppState>, folder: String, uids: Vec<u32>, 
     Ok(target)
 }
 
-/// Вернуть отложенные письма во «Входящие» сейчас.
+/// Р’РµСЂРЅСѓС‚СЊ РѕС‚Р»РѕР¶РµРЅРЅС‹Рµ РїРёСЃСЊРјР° РІРѕ В«Р’С…РѕРґСЏС‰РёРµВ» СЃРµР№С‡Р°СЃ.
 #[tauri::command]
 pub async fn unsnooze(state: State<'_, AppState>, folder: String, uids: Vec<u32>) -> Result<()> {
     let ctx = state.ctx().await?;
@@ -387,7 +393,7 @@ pub async fn unsnooze(state: State<'_, AppState>, folder: String, uids: Vec<u32>
     Ok(())
 }
 
-/// Срок наступил — письма возвращаются во «Входящие» непрочитанными.
+/// РЎСЂРѕРє РЅР°СЃС‚СѓРїРёР» вЂ” РїРёСЃСЊРјР° РІРѕР·РІСЂР°С‰Р°СЋС‚СЃСЏ РІРѕ В«Р’С…РѕРґСЏС‰РёРµВ» РЅРµРїСЂРѕС‡РёС‚Р°РЅРЅС‹РјРё.
 pub(crate) async fn return_snoozed(ctx: &AccountCtx) -> Result<usize> {
     with_ctx!(once ctx, c => async {
         let Some(folder) = imap::snoozed_folder(c, false).await? else { return Ok(0) };
@@ -402,8 +408,8 @@ pub(crate) async fn return_snoozed(ctx: &AccountCtx) -> Result<usize> {
     })
 }
 
-/// Ответ на запрос уведомления о прочтении: `send` — отправить, иначе только
-/// отметить, что вопрос решён (больше не спрашивать). Метка $MDNSent — как у Thunderbird.
+/// РћС‚РІРµС‚ РЅР° Р·Р°РїСЂРѕСЃ СѓРІРµРґРѕРјР»РµРЅРёСЏ Рѕ РїСЂРѕС‡С‚РµРЅРёРё: `send` вЂ” РѕС‚РїСЂР°РІРёС‚СЊ, РёРЅР°С‡Рµ С‚РѕР»СЊРєРѕ
+/// РѕС‚РјРµС‚РёС‚СЊ, С‡С‚Рѕ РІРѕРїСЂРѕСЃ СЂРµС€С‘РЅ (Р±РѕР»СЊС€Рµ РЅРµ СЃРїСЂР°С€РёРІР°С‚СЊ). РњРµС‚РєР° $MDNSent вЂ” РєР°Рє Сѓ Thunderbird.
 #[tauri::command]
 pub async fn mdn_respond(state: State<'_, AppState>, folder: String, uid: u32, send: bool) -> Result<()> {
     let ctx = state.ctx().await?;
@@ -419,7 +425,7 @@ pub async fn mdn_respond(state: State<'_, AppState>, folder: String, uid: u32, s
             .and_then(|v| smtp::split_addresses(v).into_iter().next())
             .map(|a| a.rsplit('<').next().unwrap_or(&a).trim_end_matches('>').trim().to_string())
             .filter(|a| a.contains('@'))
-            .ok_or_else(|| AppError::Other("Отправитель не запрашивал уведомление".into()))?;
+            .ok_or_else(|| AppError::Other("РћС‚РїСЂР°РІРёС‚РµР»СЊ РЅРµ Р·Р°РїСЂР°С€РёРІР°Р» СѓРІРµРґРѕРјР»РµРЅРёРµ".into()))?;
         let id = msg.message_id().map(|i| format!("<{}>", i.trim_matches(['<', '>'])));
         let mdn = smtp::build_mdn(&profile.display_name, &profile.email(), &to, msg.subject().unwrap_or_default(), id.as_deref());
         send_as(&ctx, &mdn).await?;
@@ -435,7 +441,7 @@ pub async fn mdn_respond(state: State<'_, AppState>, folder: String, uid: u32, s
 pub async fn get_message(state: State<'_, AppState>, folder: String, uid: u32) -> Result<MessageDetail> {
     let ctx = state.ctx().await?;
     let st = local(&ctx).await;
-    // Письмо есть на компьютере — открывается сразу, без сервера.
+    // РџРёСЃСЊРјРѕ РµСЃС‚СЊ РЅР° РєРѕРјРїСЊСЋС‚РµСЂРµ вЂ” РѕС‚РєСЂС‹РІР°РµС‚СЃСЏ СЃСЂР°Р·Сѓ, Р±РµР· СЃРµСЂРІРµСЂР°.
     if let Some(st) = &st {
         if let (Some(raw), Some(summary)) = (st.raw(&folder, uid), st.summary(&folder, uid)) {
             let detail = imap::detail_from_raw(summary, &raw);
@@ -455,7 +461,7 @@ pub async fn get_message(state: State<'_, AppState>, folder: String, uid: u32) -
         Ok(detail)
     });
     match result {
-        Err(e) if e.is_offline() && st.is_some() => Err(AppError::Other("Нет связи с сервером, а текст этого письма не сохранён на компьютере — оно откроется, когда связь появится.".into())),
+        Err(e) if e.is_offline() && st.is_some() => Err(AppError::Other("РќРµС‚ СЃРІСЏР·Рё СЃ СЃРµСЂРІРµСЂРѕРј, Р° С‚РµРєСЃС‚ СЌС‚РѕРіРѕ РїРёСЃСЊРјР° РЅРµ СЃРѕС…СЂР°РЅС‘РЅ РЅР° РєРѕРјРїСЊСЋС‚РµСЂРµ вЂ” РѕРЅРѕ РѕС‚РєСЂРѕРµС‚СЃСЏ, РєРѕРіРґР° СЃРІСЏР·СЊ РїРѕСЏРІРёС‚СЃСЏ.".into())),
         other => other,
     }
 }
@@ -488,8 +494,8 @@ pub async fn set_flag(
     Ok(())
 }
 
-/// Сохраняет вложение: путь выбирает пользователь в системном диалоге,
-/// frontend путь не передаёт. Возвращает путь или `None`, если отменили.
+/// РЎРѕС…СЂР°РЅСЏРµС‚ РІР»РѕР¶РµРЅРёРµ: РїСѓС‚СЊ РІС‹Р±РёСЂР°РµС‚ РїРѕР»СЊР·РѕРІР°С‚РµР»СЊ РІ СЃРёСЃС‚РµРјРЅРѕРј РґРёР°Р»РѕРіРµ,
+/// frontend РїСѓС‚СЊ РЅРµ РїРµСЂРµРґР°С‘С‚. Р’РѕР·РІСЂР°С‰Р°РµС‚ РїСѓС‚СЊ РёР»Рё `None`, РµСЃР»Рё РѕС‚РјРµРЅРёР»Рё.
 #[tauri::command]
 pub async fn save_attachment(
     app: AppHandle,
@@ -509,31 +515,31 @@ pub async fn save_attachment(
     Ok(Some(path.display().to_string()))
 }
 
-/// HTML письма с картинками из интернета. Картинки загружает программа (не страница),
-/// IMAP-соединение во время загрузки не занято.
+/// HTML РїРёСЃСЊРјР° СЃ РєР°СЂС‚РёРЅРєР°РјРё РёР· РёРЅС‚РµСЂРЅРµС‚Р°. РљР°СЂС‚РёРЅРєРё Р·Р°РіСЂСѓР¶Р°РµС‚ РїСЂРѕРіСЂР°РјРјР° (РЅРµ СЃС‚СЂР°РЅРёС†Р°),
+/// IMAP-СЃРѕРµРґРёРЅРµРЅРёРµ РІРѕ РІСЂРµРјСЏ Р·Р°РіСЂСѓР·РєРё РЅРµ Р·Р°РЅСЏС‚Рѕ.
 #[tauri::command]
 pub async fn message_html_remote(state: State<'_, AppState>, folder: String, uid: u32) -> Result<String> {
     let (_, urls) = with_conn!(state, c => imap::message_html_with_remote(c, &folder, uid))?;
-    // Автотесты: картинка с мок-сервера на localhost. В релизной сборке — никогда.
+    // РђРІС‚РѕС‚РµСЃС‚С‹: РєР°СЂС‚РёРЅРєР° СЃ РјРѕРє-СЃРµСЂРІРµСЂР° РЅР° localhost. Р’ СЂРµР»РёР·РЅРѕР№ СЃР±РѕСЂРєРµ вЂ” РЅРёРєРѕРіРґР°.
     let allow_local = cfg!(debug_assertions) && std::env::var_os("RRCKI_E2E_ALLOW_LOCAL_IMAGES").is_some();
     let policy = crate::policy::load();
     if policy.remote_images == crate::policy::RemoteImages::Off {
-        return Err(AppError::Other("Загрузка картинок из интернета отключена администратором".into()));
+        return Err(AppError::Other("Р—Р°РіСЂСѓР·РєР° РєР°СЂС‚РёРЅРѕРє РёР· РёРЅС‚РµСЂРЅРµС‚Р° РѕС‚РєР»СЋС‡РµРЅР° Р°РґРјРёРЅРёСЃС‚СЂР°С‚РѕСЂРѕРј".into()));
     }
     let images = crate::html::fetch_remote(&urls, allow_local, &policy).await;
     with_conn!(state, c => imap::rerender_html(c, &folder, uid, &images))
 }
 
-/// Вложение для предпросмотра в окне программы (картинки, PDF, текст).
+/// Р’Р»РѕР¶РµРЅРёРµ РґР»СЏ РїСЂРµРґРїСЂРѕСЃРјРѕС‚СЂР° РІ РѕРєРЅРµ РїСЂРѕРіСЂР°РјРјС‹ (РєР°СЂС‚РёРЅРєРё, PDF, С‚РµРєСЃС‚).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentData {
     pub(crate) name: String,
-    /// Содержимое в base64.
+    /// РЎРѕРґРµСЂР¶РёРјРѕРµ РІ base64.
     pub(crate) data: String,
 }
 
-/// Предпросмотр больше этого размера не загружается в интерфейс — только «Сохранить».
+/// РџСЂРµРґРїСЂРѕСЃРјРѕС‚СЂ Р±РѕР»СЊС€Рµ СЌС‚РѕРіРѕ СЂР°Р·РјРµСЂР° РЅРµ Р·Р°РіСЂСѓР¶Р°РµС‚СЃСЏ РІ РёРЅС‚РµСЂС„РµР№СЃ вЂ” С‚РѕР»СЊРєРѕ В«РЎРѕС…СЂР°РЅРёС‚СЊВ».
 pub(crate) const MAX_PREVIEW_BYTES: usize = 30 * 1024 * 1024;
 
 #[tauri::command]
@@ -542,7 +548,7 @@ pub async fn attachment_data(state: State<'_, AppState>, folder: String, uid: u3
     use base64::Engine as _;
     let (name, data) = attachment(&ctx, &folder, uid, index).await?;
     if data.len() > MAX_PREVIEW_BYTES {
-        return Err(AppError::Other(format!("Файл слишком большой для просмотра ({} МБ) — сохраните его", data.len() / 1024 / 1024)));
+        return Err(AppError::Other(format!("Р¤Р°Р№Р» СЃР»РёС€РєРѕРј Р±РѕР»СЊС€РѕР№ РґР»СЏ РїСЂРѕСЃРјРѕС‚СЂР° ({} РњР‘) вЂ” СЃРѕС…СЂР°РЅРёС‚Рµ РµРіРѕ", data.len() / 1024 / 1024)));
     }
     Ok(AttachmentData { name, data: base64::engine::general_purpose::STANDARD.encode(data) })
 }
@@ -550,7 +556,7 @@ pub async fn attachment_data(state: State<'_, AppState>, folder: String, uid: u3
 #[tauri::command]
 pub async fn create_folder(state: State<'_, AppState>, name: String) -> Result<()> {
     if name.trim().is_empty() || name.len() > 400 {
-        return Err(AppError::Other("Некорректное имя папки".into()));
+        return Err(AppError::Other("РќРµРєРѕСЂСЂРµРєС‚РЅРѕРµ РёРјСЏ РїР°РїРєРё".into()));
     }
     with_conn!(state, c => imap::create_folder(c, &name))
 }
@@ -573,7 +579,7 @@ pub async fn move_messages(state: State<'_, AppState>, folder: String, uids: Vec
     Ok(())
 }
 
-/// Удалить письма: в корзину `trash` или (из корзины) насовсем. `true` — насовсем.
+/// РЈРґР°Р»РёС‚СЊ РїРёСЃСЊРјР°: РІ РєРѕСЂР·РёРЅСѓ `trash` РёР»Рё (РёР· РєРѕСЂР·РёРЅС‹) РЅР°СЃРѕРІСЃРµРј. `true` вЂ” РЅР°СЃРѕРІСЃРµРј.
 #[tauri::command]
 pub async fn delete_messages(state: State<'_, AppState>, folder: String, uids: Vec<u32>, trash: Option<String>) -> Result<bool> {
     let ctx = state.ctx().await?;
@@ -614,22 +620,22 @@ pub struct UnifiedItem {
 #[serde(rename_all = "camelCase")]
 pub struct UnifiedInbox {
     pub(crate) items: Vec<UnifiedItem>,
-    /// Учётные записи, которые сейчас не ответили.
+    /// РЈС‡С‘С‚РЅС‹Рµ Р·Р°РїРёСЃРё, РєРѕС‚РѕСЂС‹Рµ СЃРµР№С‡Р°СЃ РЅРµ РѕС‚РІРµС‚РёР»Рё.
     pub(crate) errors: Vec<String>,
 }
 
-/// Общие «Входящие»: последние письма всех учётных записей, новые сверху.
+/// РћР±С‰РёРµ В«Р’С…РѕРґСЏС‰РёРµВ»: РїРѕСЃР»РµРґРЅРёРµ РїРёСЃСЊРјР° РІСЃРµС… СѓС‡С‘С‚РЅС‹С… Р·Р°РїРёСЃРµР№, РЅРѕРІС‹Рµ СЃРІРµСЂС…Сѓ.
 #[tauri::command]
 pub async fn unified_inbox(app: AppHandle, state: State<'_, AppState>, limit: u32) -> Result<UnifiedInbox> {
     unified(&app, &state, imap::FolderRole::Inbox, limit).await
 }
 
-/// Общая папка нескольких учётных записей по роли: inbox, sent, drafts, archive,
-/// junk, trash. Последние письма каждой учётной записи, новые сверху; у кого
-/// такой папки нет — просто без писем.
+/// РћР±С‰Р°СЏ РїР°РїРєР° РЅРµСЃРєРѕР»СЊРєРёС… СѓС‡С‘С‚РЅС‹С… Р·Р°РїРёСЃРµР№ РїРѕ СЂРѕР»Рё: inbox, sent, drafts, archive,
+/// junk, trash. РџРѕСЃР»РµРґРЅРёРµ РїРёСЃСЊРјР° РєР°Р¶РґРѕР№ СѓС‡С‘С‚РЅРѕР№ Р·Р°РїРёСЃРё, РЅРѕРІС‹Рµ СЃРІРµСЂС…Сѓ; Сѓ РєРѕРіРѕ
+/// С‚Р°РєРѕР№ РїР°РїРєРё РЅРµС‚ вЂ” РїСЂРѕСЃС‚Рѕ Р±РµР· РїРёСЃРµРј.
 #[tauri::command]
 pub async fn unified_folder(app: AppHandle, state: State<'_, AppState>, role: String, limit: u32) -> Result<UnifiedInbox> {
-    let role = imap::parse_role(&role).ok_or_else(|| AppError::Other("Неизвестная папка".into()))?;
+    let role = imap::parse_role(&role).ok_or_else(|| AppError::Other("РќРµРёР·РІРµСЃС‚РЅР°СЏ РїР°РїРєР°".into()))?;
     unified(&app, &state, role, limit).await
 }
 

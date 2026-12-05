@@ -454,6 +454,21 @@ jobs:
           body_path: notes.md
           files: dist/**/*
           fail_on_unmatched_files: true
+      - name: Состав релиза совпадает с инвентарём
+        if: steps.ver.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          find dist -maxdepth 1 -type f -printf '%f\n' | sort > expected.txt
+          gh release view "v$v" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | sort > actual.txt
+          diff -u expected.txt actual.txt || { echo "::error::набор файлов релиза не совпадает с инвентарём dist"; exit 1; }
+          for f in dist/*.msi; do
+            [ -e "$f" ] || continue
+            grep -qF "$(basename "$f")" dist/SHA256SUMS.txt || { echo "::error::MSI отсутствует в SHA256SUMS"; exit 1; }
+          done
+          echo "Состав релиза и суммы совпадают с инвентарём."
       - name: Добавить macOS к выпущенному релизу
         if: steps.ver.outputs.add_mac == 'true'
         env:

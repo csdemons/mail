@@ -376,29 +376,23 @@ impl Nc {
             .ok_or_else(|| AppError::Other("Nextcloud не сообщил ID файла".into()))
     }
 
-    /// Публичная ссылка для письма. Срок существующей ссылки приводится к политике:
-    /// не меньше `days`/2 (иначе письмо «сгорит») и **не больше `days`** — верхняя
-    /// граница обязательна, иначе ссылка, созданная из браузера на год, переиспользовалась бы.
+    /// Публичная ссылка для письма. Переиспользуем только подходящий доступ
+    /// (срок в пределах политики: не меньше половины и не больше `days`),
+    /// иначе создаём отдельную ссылку. Срок существующих ссылок не меняем:
+    /// изменение срока — отдельное действие пользователя.
     pub async fn link_for(&self, path: &str, days: u32) -> Result<String> {
         let today = chrono::Local::now().date_naive();
         let max = (days > 0).then(|| today + chrono::Duration::days(i64::from(days)));
         let min_left = chrono::Duration::days(i64::from(days / 2).max(1));
-        let public = self.shares_list(path).await?.into_iter().find(|s| {
-            s.share_type == 3 && !s.has_password && !s.url.is_empty()
-        });
-        if let Some(s) = public {
-            if days == 0 {
-                return Ok(s.url);
+        let fits = |s: &NcShare| {
+            s.share_type == 3 && !s.has_password && !s.url.is_empty() && {
+                if days == 0 { return true }
+                let max = max.expect("days > 0");
+                chrono::NaiveDate::parse_from_str(s.expiration.get(..10).unwrap_or(""), "%Y-%m-%d")
+                    .is_ok_and(|e| e >= today + min_left && e <= max)
             }
-            let max = max.expect("days > 0");
-            let exp = chrono::NaiveDate::parse_from_str(s.expiration.get(..10).unwrap_or(""), "%Y-%m-%d").ok();
-            let fits = exp.is_some_and(|e| e >= today + min_left && e <= max);
-            if !fits {
-                // Существующая ссылка выходит за политику — сужаем до максимума
-                // (или продлеваем слишком короткую). Ошибку не скрываем: вернуть
-                // ссылку с нарушением хуже, чем показать её пользователю.
-                self.share_expire(&s.id, Some(&max.format("%Y-%m-%d").to_string())).await?;
-            }
+        };
+        if let Some(s) = self.shares_list(path).await?.into_iter().find(fits) {
             return Ok(s.url);
         }
         let expire = max.map(|d| d.format("%Y-%m-%d").to_string());
