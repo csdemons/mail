@@ -103,17 +103,37 @@ test('темы разных учётных записей не смешиваю�
   assert.equal(m.loadTheme('petrov@corp.test').colors.accent, '#00aa00')
 })
 
-test('фон-картинка применяется к окну, сброс убирает всё', () => {
+test('фон-картинка уходит в background-image как url, без shorthand-хвостов', () => {
   const t = m.normalizeTheme({ ...theme, wallpaper: { kind: 'image', img: 'data:image/png;base64,AAAA' } })
   m.applyTheme(t)
   assert.equal(styleMap.get('--atom-accent'), '#3478f6')
-  assert.match(styleMap.get('--atom-wallpaper'), /^url\("data:image\/png/)
-  assert.equal(classSet.has('atom-personal'), true)
+  const image = styleMap.get('--atom-wallpaper-image')
+  assert.match(image, /^url\("data:image\/png/)
+  assert.equal(image.includes('center'), false, 'позиция — отдельным свойством')
+  assert.equal(image.includes('cover'), false, 'размер — отдельным свойством')
+  assert.equal(globalThis.document.body.style.backgroundImage, image)
+  assert.equal(globalThis.document.body.style.backgroundSize, 'cover')
+  assert.equal(styleMap.get('--atom-wallpaper-color'), 'transparent')
   assert.equal(classSet.has('has-wallpaper'), true)
-  assert.equal(globalThis.document.body.style.backgroundImage, styleMap.get('--atom-wallpaper'))
   m.applyTheme(null)
-  assert.equal(classSet.has('atom-personal'), false)
   assert.equal(classSet.has('has-wallpaper'), false)
   assert.equal(styleMap.has('--atom-accent'), false)
   assert.equal(globalThis.document.body.style.backgroundImage, '')
+})
+
+test('сплошной цвет идёт в background-color, а не в background-image', () => {
+  const t = m.normalizeTheme({ ...theme, wallpaper: { kind: 'solid', color: '#ABCDEF' } })
+  m.applyTheme(t)
+  assert.equal(styleMap.get('--atom-wallpaper-image'), 'none')
+  assert.equal(styleMap.get('--atom-wallpaper-color'), '#abcdef')
+  assert.equal(globalThis.document.body.style.backgroundImage, 'none')
+  assert.equal(globalThis.document.body.style.backgroundColor, '#abcdef')
+  assert.equal(classSet.has('has-wallpaper'), true, 'цвет тоже считается фоном')
+})
+
+test('градиент идёт в background-image как linear-gradient', () => {
+  const t = m.normalizeTheme({ ...theme, wallpaper: { kind: 'gradient', from: '#111111', to: '#222222', angle: 90 } })
+  m.applyTheme(t)
+  assert.equal(styleMap.get('--atom-wallpaper-image'), 'linear-gradient(90deg, #111111, #222222)')
+  assert.equal(styleMap.get('--atom-wallpaper-color'), 'transparent')
 })
