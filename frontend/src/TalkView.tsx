@@ -350,8 +350,16 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
     // или раздел — черновик очищается именно у этой беседы и только если текст не меняли.
     const room = token
     const sentDraft = draft
+    const sentMentions = new Map(mentionMap.current)
+    const text = withMentions(draft)
+    // Очищаем сразу: лента получает сообщение раньше ответа сервера;
+    // при ошибке вернём текст, если пользователь не начал печатать заново.
+    if (!editing && draftOwner.current === room) {
+      mentionMap.current.clear()
+      setDraft((d) => (d === sentDraft ? '' : d))
+      drafts.delete(room)
+    }
     try {
-      const text = withMentions(draft)
       const wasEditing = Boolean(editing)
       if (editing) {
         await api.talkEdit(token, editing.id, text)
@@ -391,6 +399,18 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
       }
       if (here) { setReplyTo(null); setSilent(false); setThreadTitle(null) }
     } catch (e) {
+      if (!editing && sentDraft) {
+        if (draftOwner.current === room) {
+          setDraft((d) => {
+            if (d) return d
+            mentionMap.current = new Map(sentMentions)
+            return sentDraft
+          })
+        } else {
+          // Ушли в другую беседу — черновик вернётся при переходе обратно.
+          drafts.set(room, { text: sentDraft, mentions: [...sentMentions.entries()] })
+        }
+      }
       setError(errorText(e))
     } finally {
       sendingRef.current = false
