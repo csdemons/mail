@@ -122,7 +122,10 @@ export function createReading(deps: ReadingDeps) {
 
   async function doUnsubscribe(d: MessageDetail) {
     try {
-      const r = await api.unsubscribe(d.folder, d.uid)
+      // DKIM в разборе заголовков не проверяется, поэтому одно-клик отписка
+      // выполняется только после явного подтверждения.
+      if (!window.confirm('Отписаться от рассылки? Будет отправлен запрос на сервер рассылки.')) return
+      const r = await api.unsubscribe(d.folder, d.uid, true)
       if (r.done) setNotice(`Вы отписаны от рассылки (${r.how}).`)
       else if (r.openUrl) { setNotice('Отписка — на сайте рассылки: открываю в браузере.'); void api.openLink(r.openUrl).catch(() => undefined) }
     } catch (e) {

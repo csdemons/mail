@@ -472,7 +472,20 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
     }
   }
 
+  const sending = useRef(false)
+
   async function submit(event: React.FormEvent<HTMLFormElement> | null, sendAt: Date | null = null, checked = false) {
+    if (sending.current) return
+    sending.current = true
+    try {
+      await doSubmit(event, sendAt, checked)
+    } finally {
+      sending.current = false
+      setBusy(false)
+    }
+  }
+
+  async function doSubmit(event: React.FormEvent<HTMLFormElement> | null, sendAt: Date | null = null, checked = false) {
     event?.preventDefault()
     if (!to.trim()) {
       setError('Укажите получателя')

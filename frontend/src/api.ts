@@ -109,7 +109,7 @@ export const api = {
   calendarFileImport: (folder: string, uid: number, index: number, calendarUrl: string, uids: string[]) =>
     invoke<CalendarImport>('calendar_file_import', { folder, uid, index, calendarUrl, uids }),
   markSpam: (folder: string, uids: number[], spam: boolean) => invoke<string>('mark_spam', { folder, uids, spam }),
-  unsubscribe: (folder: string, uid: number) => invoke<{ done: boolean; openUrl: string | null; how: string }>('unsubscribe', { folder, uid }),
+  unsubscribe: (folder: string, uid: number, confirm = false) => invoke<{ done: boolean; openUrl: string | null; how: string }>('unsubscribe', { folder, uid, confirm }),
   snooze: (folder: string, uids: number[], until: string) => invoke<string>('snooze', { folder, uids, until }),
   unsnooze: (folder: string, uids: number[]) => invoke<void>('unsnooze', { folder, uids }),
   categoriesGet: () => invoke<Category[]>('categories_get'),

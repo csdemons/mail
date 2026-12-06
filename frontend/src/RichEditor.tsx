@@ -285,6 +285,19 @@ const RichEditor = forwardRef<RichEditorHandle, Props>(function RichEditor({ ini
       if (plain) document.execCommand('insertText', false, plain)
     }
   }
+  /** Единая точка вставки: файлы — внешнему обработчику, HTML — всегда через
+   *  очистку. Раньше при переданном onPasteFiles HTML уходил в браузерную
+   *  вставку по умолчанию, и очистка не срабатывала. */
+  async function pasteAll(e: React.ClipboardEvent<HTMLDivElement>) {
+    if (e.clipboardData.files.length > 0) {
+      if (onPasteFiles) onPasteFiles(e)
+      else blockFiles(e)
+      if (!e.defaultPrevented) blockFiles(e)
+      return
+    }
+    await pasteClean(e)
+  }
+
   // mousedown + preventDefault: кнопка не забирает фокус и выделение у текста.
   const btn = (label: string, icon: React.ReactNode, onClick: () => void, active = false) => (
     <button type="button" className={`rt-btn ${active ? 'active' : ''}`} title={label} aria-label={label} aria-pressed={active}
@@ -337,7 +350,17 @@ const RichEditor = forwardRef<RichEditorHandle, Props>(function RichEditor({ ini
         aria-multiline="true"
         aria-label="Текст письма"
         data-placeholder="Напишите сообщение…"
-        onPaste={(e) => { onPasteFiles ? onPasteFiles(e) : void pasteClean(e) }}
+        onPaste={(e) => { void pasteAll(e) }}
+        onDragOver={(e) => { if (!e.dataTransfer.types.includes('Files')) e.preventDefault() }}
+        onDrop={(e) => {
+          if (e.dataTransfer.files.length > 0) return
+          const html = e.dataTransfer.getData('text/html')
+          if (!html) return
+          e.preventDefault()
+          void api.sanitizeComposerHtml(html)
+            .then((clean) => { document.execCommand('insertHTML', false, clean); onChange?.() })
+            .catch(() => undefined)
+        }}
         onInput={() => onChange?.()}
         onKeyUp={refresh}
         onMouseUp={refresh}

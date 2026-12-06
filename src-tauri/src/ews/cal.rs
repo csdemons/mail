@@ -246,7 +246,7 @@ impl EwsSession {
         let mut tz = String::new();
         if with_time {
             let (start, end) = if input.all_day {
-                let p = |v: &str| chrono::NaiveDate::parse_from_str(&v[..10.min(v.len())], "%Y-%m-%d").map_err(|_| AppError::Other(format!("Некорректная дата: {v}")));
+                let p = |v: &str| chrono::NaiveDate::parse_from_str(v.get(..10).unwrap_or(v), "%Y-%m-%d").map_err(|_| AppError::Other(format!("Некорректная дата: {v}")));
                 let s = p(&input.start)?;
                 let e = p(&input.end)?.max(s + chrono::Duration::days(1));
                 tz = windows_tz().to_string();

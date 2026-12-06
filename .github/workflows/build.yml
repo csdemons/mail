@@ -392,6 +392,19 @@ jobs:
             [ "$f" = "$n" ] || mv "$f" "$n"
           done
           find dist -type f -printf '%f  %s bytes\n'
+      - name: Плоский инвентарь релиза
+        if: steps.ver.outputs.exists == 'false' || steps.ver.outputs.add_mac == 'true'
+        run: |
+          # Артефакты приходят из подкаталогов; публикуются плоским списком,
+          # поэтому и SHA256SUMS должен покрывать их все, а не только верхний уровень.
+          cd dist
+          find . -mindepth 2 -type f -print0 | while IFS= read -r -d '' f; do
+            b=$(basename "$f")
+            if [ -e "$b" ]; then echo "::error::дубль имени $b в инвентаре"; exit 1; fi
+            mv "$f" "$b"
+          done
+          find . -mindepth 1 -type d -empty -delete
+          find . -maxdepth 1 -type f -printf '%f\n' | sort
       - name: Release notes from CHANGELOG.md
         if: steps.ver.outputs.exists == 'false'
         run: |
@@ -425,6 +438,7 @@ jobs:
           python3 .github/sbom_cargo.py legacy/Cargo.lock atom-mail-astra17 "$v" > dist/sbom-rust-astra17.cdx.json
           (cd frontend && npm sbom --omit dev --sbom-format cyclonedx --package-lock-only) > dist/sbom-frontend.cdx.json
           (cd dist && find . -maxdepth 1 -type f ! -name 'SHA256SUMS*' ! -name '*.sig' -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.txt)
+          (cd dist && sha256sum -c SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
       - name: Подпись latest.json и SHA256SUMS.txt (Ed25519)
         if: steps.ver.outputs.exists == 'false'
@@ -454,6 +468,21 @@ jobs:
           body_path: notes.md
           files: dist/**/*
           fail_on_unmatched_files: true
+      - name: Состав релиза совпадает с инвентарём
+        if: steps.ver.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          find dist -maxdepth 1 -type f -printf '%f\n' | sort > expected.txt
+          gh release view "v$v" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | sort > actual.txt
+          diff -u expected.txt actual.txt || { echo "::error::набор файлов релиза не совпадает с инвентарём dist"; exit 1; }
+          for f in dist/*.msi; do
+            [ -e "$f" ] || continue
+            grep -qF "$(basename "$f")" dist/SHA256SUMS.txt || { echo "::error::MSI отсутствует в SHA256SUMS"; exit 1; }
+          done
+          echo "Состав релиза и суммы совпадают с инвентарём."
       - name: Добавить macOS к выпущенному релизу
         if: steps.ver.outputs.add_mac == 'true'
         env:

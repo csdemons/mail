@@ -37,7 +37,7 @@ export default function MessageBody({ detail, scale = 1, dark = false, font = ''
   const [suspicious, setSuspicious] = useState<{ href: string; real: string; shown: string } | null>(null)
   /** Открыть ссылку из письма: если текст ссылки — другой домен, сначала спросить. */
   function openChecked(href: string, text: string) {
-    if (!/^(https?:|mailto:)/i.test(href)) return
+    if (!/^(https?:|mailto:|tel:)/i.test(href)) return
     const m = /^https?:/i.test(href) ? linkMismatch(href, text) : null
     if (m) setSuspicious({ href, ...m })
     else void api.openLink(href).catch(() => undefined)

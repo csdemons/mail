@@ -190,8 +190,8 @@ pub fn cleanup_web_profiles(app: &AppHandle) {
 #[tauri::command]
 pub async fn open_link(app: AppHandle, url: String) -> Result<()> {
     let parsed = url::Url::parse(url.trim()).map_err(|_| AppError::Other("Некорректная ссылка".into()))?;
-    if !matches!(parsed.scheme(), "http" | "https" | "mailto") {
-        return Err(AppError::Other("Можно открывать только ссылки http, https и mailto".into()));
+    if !matches!(parsed.scheme(), "http" | "https" | "mailto" | "tel") {
+        return Err(AppError::Other("Можно открывать только ссылки http, https, mailto и tel".into()));
     }
     host::open_url(&app, parsed.as_str())
 }

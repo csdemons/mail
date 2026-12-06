@@ -191,11 +191,24 @@ pub async fn save_file(app: &AppHandle, name: &str) -> Option<PathBuf> {
     rx.await.ok().flatten()?.into_path().ok()
 }
 
+/// Разрешённые схемы внешних ссылок. Всё остальное (`file:`, `javascript:`,
+/// `data:`, пользовательские схемы) программа не открывает: ссылка приходит
+/// из письма или чата, то есть из недоверенного источника.
+fn allowed_url_scheme(url: &str) -> bool {
+    url::Url::parse(url)
+        .map(|u| matches!(u.scheme(), "http" | "https" | "mailto" | "tel"))
+        .unwrap_or(false)
+}
+
 pub fn open_url(app: &AppHandle, url: &str) -> Result<()> {
+    if !allowed_url_scheme(url) {
+        return Err(AppError::Other("Ссылки такой схемы программа не открывает".into()));
+    }
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(|e| AppError::Other(format!("Не удалось открыть браузер: {e}")))
 }
+
 
 /// Файл — в программе по умолчанию (Word, Excel, LibreOffice, просмотрщик PDF…).
 /// Масштаб содержимого окна (как Ctrl+колесо в браузере). `false` — движок не умеет.
@@ -366,3 +379,17 @@ pub fn open_external_window(app: &AppHandle, label: &str, title: &str, url: url:
     Ok(())
 }
 
+#[cfg(test)]
+mod url_policy_tests {
+    use super::allowed_url_scheme;
+
+    #[test]
+    fn only_safe_schemes_are_opened() {
+        for ok in ["https://example.org/a", "http://example.org", "mailto:a@b.ru", "tel:+74950000000"] {
+            assert!(allowed_url_scheme(ok), "{ok}");
+        }
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "data:text/html,<script>1</script>", "vscode://x", "C:\\Windows\\notepad.exe", ""] {
+            assert!(!allowed_url_scheme(bad), "{bad}");
+        }
+    }
+}
