@@ -119,6 +119,10 @@ pub async fn search_others(app: AppHandle, state: State<'_, AppState>, query: St
         if !q.account_ok(&key) {
             continue;
         }
+        if let Err(e) = check_background_access(&state, &s).await {
+            errors.push(format!("{}: {e}", account_label(&s)));
+            continue;
+        }
         let Some(password) = password_of(&state, &s).await else {
             errors.push(format!("{}: РїР°СЂРѕР»СЊ РЅРµ СЃРѕС…СЂР°РЅС‘РЅ", s.email()));
             continue;
