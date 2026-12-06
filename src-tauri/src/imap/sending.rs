@@ -342,9 +342,10 @@ pub async fn clear_send_marks(conn: &mut Connection, folder: &str, uid: u32) -> 
 }
 
 /// Удалить письмо из папки (после отправки отложенного) — только это письмо.
-pub async fn remove_message(conn: &mut Connection, folder: &str, uid: u32) -> Result<()> {
+pub async fn remove_message(conn: &mut Connection, folder: &str, uid: u32) -> Result<Removed> {
     if let Some(e) = conn.ews() {
-        return e.delete_messages(folder, &[uid], None).await.map(|_| ());
+        e.delete_messages(folder, &[uid], None).await?;
+        return Ok(Removed::Yes);
     }
     conn.ensure_selected(folder).await?;
     let _: Vec<Fetch> = conn.imap()?.uid_store(uid.to_string(), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
@@ -537,40 +538,58 @@ pub(crate) fn uid_set(uids: &[u32]) -> String {
     uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
 }
 
-/// Удаляет помеченные \Deleted письма: только указанные (UID EXPUNGE, если
-/// сервер умеет UIDPLUS), иначе — все помеченные в папке.
-/// Окончательно удаляет только письма `uids` (у них уже стоит \\Deleted).
-async fn expunge_uids(conn: &mut Connection, uids: &[u32]) -> Result<()> {
-    // E2E: проверка запасного пути на сервере, который UIDPLUS поддерживает. В релизе этого нет.
+/// Результат удаления: окончательный или только пометка \Deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removed {
+    Yes,
+    /// Без UIDPLUS письмо осталось в папке с флагом \Deleted и будет убрано
+    /// клиентом/сервером при следующей очистке.
+    Deferred,
+}
+
+impl Removed {
+    pub fn is_final(self) -> bool { matches!(self, Removed::Yes) }
+}
+
+/// Адресное удаление: UIDPLUS (RFC 4315) или IMAP4rev2, который включает UID EXPUNGE.
+fn addressable_expunge(uidplus: bool, rev2: bool) -> bool {
+    uidplus || rev2
+}
+
+fn expunge_plan(addressable: bool) -> Removed {
+    if addressable { Removed::Yes } else { Removed::Deferred }
+}
+
+/// Умеет ли сервер удалять выборочно (UID EXPUNGE).
+async fn supports_uid_expunge(conn: &mut Connection) -> bool {
     #[cfg(debug_assertions)]
-    let force_plain = std::env::var_os("RRCKI_E2E_NO_UIDPLUS").is_some();
-    #[cfg(not(debug_assertions))]
-    let force_plain = false;
-    if !force_plain && has_capability(conn, "UIDPLUS").await {
-        let _: Vec<_> = conn.imap()?.uid_expunge(uid_set(uids)).await?.try_collect().await?;
-        return Ok(());
+    if std::env::var_os("RRCKI_E2E_NO_UIDPLUS").is_some() {
+        return false;
     }
-    // Без UIDPLUS выборочного EXPUNGE нет: обычный EXPUNGE удаляет все письма
-    // папки с \Deleted. Чужие флаги не трогаем: снять и вернуть \Deleted у писем
-    // другого клиента нельзя атомарно — он может пометить новое письмо в этом окне,
-    // и EXPUNGE унёс бы его. Вместо этого:
-    //   * есть чужие \Deleted → EXPUNGE не делаем вовсе; наши письма остаются
-    //     помеченными \Deleted и будут убраны клиентом/сервером (данные не теряются);
-    //   * чужих нет → один EXPUNGE сразу после проверки.
-    let deleted: Vec<u32> = conn.imap()?.uid_search("DELETED").await?.into_iter().collect();
-    if foreign_deleted(&deleted, uids) {
-        log::warn!("EXPUNGE пропущен: в папке есть письма, помеченные \\Deleted другим клиентом; свои письма оставлены помеченными");
-        return Ok(());
-    }
-    let _: Vec<_> = conn.imap()?.expunge().await?.try_collect().await?;
-    Ok(())
+    let uidplus = has_capability(conn, "UIDPLUS").await;
+    let rev2 = has_capability(conn, "IMAP4rev2").await;
+    addressable_expunge(uidplus, rev2)
 }
 
-/// Есть ли в папке письма с \Deleted, которые помечали не мы.
-fn foreign_deleted(deleted: &[u32], ours: &[u32]) -> bool {
-    deleted.iter().any(|u| !ours.contains(u))
-}
+/// Удаляет помеченные \Deleted письма. C UIDPLUS — ровно `uids` (UID EXPUNGE).
+/// Без UIDPLUS выборочного EXPUNGE нет: обычный EXPUNGE унёс бы и чужие письма,
+/// которые другой клиент пометил \Deleted (гонку между SEARCH и EXPUNGE закрыть
+/// нельзя). Поэтому EXPUNGE не выполняется вовсе, письма остаются помеченными
+/// и верхний уровень получает `Removed::Deferred`, а не «удалено».
+async fn expunge_uids(conn: &mut Connection, uids: &[u32]) -> Result<Removed> {
 
+    let uidplus = supports_uid_expunge(conn).await;
+    match expunge_plan(uidplus) {
+        Removed::Yes => {
+            let _: Vec<_> = conn.imap()?.uid_expunge(uid_set(uids)).await?.try_collect().await?;
+            Ok(Removed::Yes)
+        }
+        Removed::Deferred => {
+            log::warn!("EXPUNGE не выполняется без UIDPLUS: письма оставлены с \\Deleted");
+            Ok(Removed::Deferred)
+        }
+    }
+}
 /// Перемещает письма в другую папку (UID MOVE, без него — COPY + удаление).
 pub async fn move_messages(conn: &mut Connection, folder: &str, uids: &[u32], target: &str) -> Result<()> {
     if let Some(e) = conn.ews() {
@@ -584,6 +603,12 @@ pub async fn move_messages(conn: &mut Connection, folder: &str, uids: &[u32], ta
     if can_move {
         conn.imap()?.uid_mv(uid_set(uids), target).await?;
     } else {
+        // COPY + пометка дали бы «висящую» копию, а адресно удалить исходник нечем.
+        if !supports_uid_expunge(conn).await {
+            return Err(AppError::Other(
+                "Сервер IMAP не поддерживает MOVE или адресное удаление — перемещение недоступно. Скопируйте письма вручную.".into(),
+            ));
+        }
         conn.imap()?.uid_copy(uid_set(uids), target).await?;
         let _: Vec<Fetch> = conn.imap()?.uid_store(uid_set(uids), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
         expunge_uids(conn, uids).await?;
@@ -606,10 +631,14 @@ pub async fn delete_messages(conn: &mut Connection, folder: &str, uids: &[u32], 
             Ok(false)
         }
         _ => {
+            if !supports_uid_expunge(conn).await {
+                return Err(AppError::Other(
+                    "Сервер IMAP не поддерживает адресное удаление — безвозвратное удаление недоступно. Переместите письмо в «Корзину».".into(),
+                ));
+            }
             conn.ensure_selected(folder).await?;
             let _: Vec<Fetch> = conn.imap()?.uid_store(uid_set(uids), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
-            expunge_uids(conn, uids).await?;
-            Ok(true)
+            Ok(expunge_uids(conn, uids).await?.is_final())
         }
     }
 }
@@ -618,15 +647,25 @@ pub async fn delete_messages(conn: &mut Connection, folder: &str, uids: &[u32], 
 
 
 #[cfg(test)]
-mod expunge_tests {
-    use super::foreign_deleted;
+mod removal_tests {
+    use super::{addressable_expunge, expunge_plan, Removed};
 
     #[test]
-    fn expunge_only_when_deleted_set_is_ours() {
-        assert!(!foreign_deleted(&[1, 2], &[1, 2]), "только наши — можно EXPUNGE");
-        assert!(foreign_deleted(&[1, 3], &[1, 2]), "чужое письмо с \\Deleted — EXPUNGE нельзя");
-        assert!(!foreign_deleted(&[], &[1]), "пусто — можно");
-        assert!(!foreign_deleted(&[2], &[1, 2]), "подмножество наших — можно");
+    fn imap4rev2_is_addressable() {
+        assert!(addressable_expunge(false, true), "rev2 включает UID EXPUNGE");
+        assert!(addressable_expunge(true, false));
+        assert!(!addressable_expunge(false, false));
+    }
+
+    #[test]
+    fn without_uidplus_deletion_is_only_deferred() {
+        // Без UIDPLUS обычный EXPUNGE не выполняется: иначе гонка с другим
+        // клиентом удаляла бы чужие письма. Верхний уровень обязан узнать,
+        // что удаление отложено, а не считать его окончательным.
+        assert_eq!(expunge_plan(true), Removed::Yes);
+        assert_eq!(expunge_plan(false), Removed::Deferred);
+        assert!(Removed::Yes.is_final());
+        assert!(!Removed::Deferred.is_final());
     }
     #[test]
     fn ews_scheduler_is_wired() {

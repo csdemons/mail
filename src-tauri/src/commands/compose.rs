@@ -777,7 +777,7 @@ pub async fn scheduled_cancel(state: State<'_, AppState>, folder: String, uid: u
         let raw = imap::raw_of(c, &folder, uid).await?;
         let plain = smtp::strip_header(&raw, imap::SEND_AT_HEADER);
         imap::append_draft(c, &plain).await?;
-        imap::remove_message(c, &folder, uid).await
+        imap::remove_message(c, &folder, uid).await.map(|_| ())
     })
 }
 
@@ -811,8 +811,13 @@ pub(crate) async fn send_scheduled(ctx: &AccountCtx, folder: &str, uid: u32, tag
                 // Сначала отметка «отправлено»: даже если удалить черновик не выйдет,
                 // письмо больше не уйдёт повторно.
                 let marked = imap::set_keyword(&mut conn, folder, &[uid], imap::SENT_MARK, true).await;
-                if let Err(e) = imap::remove_message(&mut conn, folder, uid).await {
-                    log::warn!("scheduled mail sent but draft not removed: {e}");
+                let removed = imap::remove_message(&mut conn, folder, uid).await;
+                if !matches!(removed, Ok(imap::Removed::Yes)) {
+                    if let Err(e) = &removed {
+                        log::warn!("scheduled mail sent but draft not removed: {e}");
+                    } else {
+                        log::warn!("scheduled mail sent; draft left with \\Deleted (no UIDPLUS)");
+                    }
                     if marked.is_err() {
                         log::warn!("sent mark not set either; claim keeps it from being resent");
                     }
@@ -840,7 +845,7 @@ pub(crate) async fn send_scheduled(ctx: &AccountCtx, folder: &str, uid: u32, tag
 
 /// Убрать из «Черновиков» уже отправленное письмо (если в прошлый раз не вышло).
 pub(crate) async fn cleanup_sent(ctx: &AccountCtx, folder: &str, uid: u32) -> Result<()> {
-    with_ctx!(ctx, c => imap::remove_message(c, folder, uid))
+    with_ctx!(ctx, c => async { imap::remove_message(c, folder, uid).await.map(|_| ()) })
 }
 
 pub(crate) async fn scheduled_now(ctx: &AccountCtx) -> Result<Vec<imap::Scheduled>> {
@@ -951,7 +956,7 @@ pub async fn template_save(state: State<'_, AppState>, name: String, text: Strin
 
 #[tauri::command]
 pub async fn template_delete(state: State<'_, AppState>, folder: String, uid: u32) -> Result<()> {
-    with_conn!(state, c => imap::remove_message(c, &folder, uid))
+    with_conn!(state, c => async { imap::remove_message(c, &folder, uid).await.map(|_| ()) })
 }
 
 /// Файл, перетащенный в письмо: содержимое приходит из окна (base64), сохраняется
