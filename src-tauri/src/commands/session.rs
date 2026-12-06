@@ -674,6 +674,32 @@ pub(crate) async fn active_key(state: &AppState) -> Option<String> {
     state.pending.lock().await.as_ref().map(|p| account_key(&p.creds.username, &p.creds.host))
 }
 
+/// Профиль с TOTP доступен в фоне, только если он уже активный (код введён).
+/// Иначе — отказ: сводные списки, счётчики, уведомления и поиск не должны
+/// обходить защиту кодом. Ошибки хранилища тоже означают отказ (fail-closed).
+fn background_allowed(active: bool, needs_totp: bool) -> bool {
+    active || !needs_totp
+}
+
+pub(crate) async fn check_background_access(state: &AppState, s: &Settings) -> Result<()> {
+    let key = settings::account_key(s);
+    let active = state.ctx_opt().await.is_some_and(|c| c.key == key);
+    if background_allowed(active, false) {
+        return Ok(());
+    }
+    let probe = key.clone();
+    let needs_totp = tokio::task::spawn_blocking(move || totp_gate(&probe))
+        .await
+        .map_err(|_| AppError::Other("Не удалось проверить защиту учётной записи".into()))??;
+    if background_allowed(active, needs_totp) {
+        Ok(())
+    } else {
+        Err(AppError::Other(
+            "Для доступа выберите учётную запись и введите код TOTP".into(),
+        ))
+    }
+}
+
 pub(crate) async fn password_of(state: &AppState, s: &Settings) -> Option<String> {
     let key = settings::account_key(s);
     if let Some(p) = state.session_passwords.lock().await.get(&key) {
@@ -892,6 +918,7 @@ where
     F: for<'c> Fn(&'c mut Connection) -> futures::future::BoxFuture<'c, Result<T>>,
 {
     let key = settings::account_key(s);
+    check_background_access(state, s).await?;
     let password = password_of(state, s).await.ok_or_else(|| AppError::Other("пароль не сохранён".into()))?;
     let creds = creds_of(s, password);
     let mut pool = state.others.lock().await;
@@ -977,4 +1004,17 @@ pub async fn accounts_poll(app: AppHandle, state: State<'_, AppState>) -> Result
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::background_allowed;
+
+    #[test]
+    fn totp_profile_is_background_only_when_active() {
+        assert!(background_allowed(true, true), "активный после кода — можно");
+        assert!(!background_allowed(false, true), "чужой TOTP-профиль — нельзя");
+        assert!(background_allowed(false, false), "без TOTP — можно");
+        assert!(background_allowed(true, false));
+    }
 }
