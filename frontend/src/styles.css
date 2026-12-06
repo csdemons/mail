@@ -1929,3 +1929,13 @@ button, .module, .message-row, .filter-chip, .text-button, .icon-button,
 :root.atom-personal .app-shell { background-image: var(--atom-wallpaper-image, none); background-color: var(--atom-wallpaper-color, transparent); background-size: cover; background-position: center; background-repeat: no-repeat; background-attachment: fixed; }
 :root.atom-personal.has-wallpaper .app-shell,
 :root.atom-personal.has-wallpaper .compose-window { background-color: transparent; }
+
+/* Ориентация в ленте чата: даты, «Новые сообщения», группировка, кнопка «вниз». */
+.talk-feed { position: relative; flex: 1; min-height: 0; display: flex; }
+.talk-feed .talk-messages { flex: 1; min-height: 0; }
+.talk-day { align-self: center; margin: 8px 0 2px; padding: 2px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 11px; }
+.talk-new-sep { display: flex; align-items: center; gap: 8px; margin: 6px 0; color: var(--blue); font-size: 11px; font-weight: 600; }
+.talk-new-sep::before, .talk-new-sep::after { content: ''; flex: 1; height: 1px; background: var(--accent-line); }
+.talk-msg.grouped { margin-top: -4px; }
+.talk-scroll-bottom { position: absolute; right: 16px; bottom: 14px; z-index: 2; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--text); box-shadow: 0 4px 12px rgba(20, 40, 80, .18); cursor: pointer; }
+.talk-scroll-bottom:hover { background: var(--hover); }
