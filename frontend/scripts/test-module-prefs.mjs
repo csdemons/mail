@@ -1,5 +1,5 @@
 // Разделы: обязательные включены всегда, необязательные (задачи, чат, файлы) —
-// по настройке; отключённые не попадают в рейл, но обязательные не теряются.
+// по настройке (по умолчанию выключены); отключённые не попадают в рейл, обязательные не теряются.
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
@@ -18,12 +18,12 @@ const code = ts.transpileModule(source, {
   fileName: 'modulePrefs.ts',
 }).outputText
 const mod = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
-const { ALL_ENABLED, enabledModules, loadModulePrefs, moduleEnabled, saveModulePrefs } = mod
+const { DEFAULT_PREFS, enabledModules, loadModulePrefs, moduleEnabled, saveModulePrefs } = mod
 
-test('по умолчанию включены все разделы', () => {
+test('по умолчанию включены только обязательные разделы', () => {
   globalThis.localStorage = new Store()
-  assert.deepEqual(loadModulePrefs(), ALL_ENABLED)
-  assert.deepEqual(enabledModules(ALL_ENABLED), ['mail', 'calendar', 'contacts', 'counterparty', 'deck', 'chat', 'files'])
+  assert.deepEqual(loadModulePrefs(), DEFAULT_PREFS)
+  assert.deepEqual(enabledModules(DEFAULT_PREFS), ['mail', 'calendar', 'contacts', 'counterparty'])
 })
 
 test('отключённые необязательные исчезают из рейла, обязательные остаются', () => {
@@ -48,8 +48,8 @@ test('настройка сохраняется и читается', () => {
 test('битые данные и лишние ключи не ломают настройки', () => {
   globalThis.localStorage = new Store()
   globalThis.localStorage.setItem('rrcki-mail.modules', '{не json')
-  assert.deepEqual(loadModulePrefs(), ALL_ENABLED)
+  assert.deepEqual(loadModulePrefs(), DEFAULT_PREFS)
 
   globalThis.localStorage.setItem('rrcki-mail.modules', JSON.stringify({ chat: false, лишний: 1 }))
-  assert.deepEqual(loadModulePrefs(), { deck: true, chat: false, files: true })
+  assert.deepEqual(loadModulePrefs(), { deck: false, chat: false, files: false })
 })

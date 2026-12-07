@@ -1,6 +1,6 @@
 // Какие разделы показывать в левой панели. Почта, календарь, контакты и контрагенты
 // нужны всегда: без них не работают письма, встречи и адресная книга. Чат, задачи
-// и файлы можно отключить — значки убираются, фоновые проверки чата прекращаются.
+// и файлы по умолчанию выключены — включаются в настройках; значки убираются, фоновые проверки чата прекращаются.
 // Настройка хранится на этом компьютере.
 import type { ModuleName } from './viewContext'
 
@@ -26,7 +26,7 @@ export const MODULE_LABELS: Record<ModuleName, string> = {
   files: 'Файлы',
 }
 
-export const ALL_ENABLED: ModulePrefs = { deck: true, chat: true, files: true }
+export const DEFAULT_PREFS: ModulePrefs = { deck: false, chat: false, files: false }
 
 const KEY = 'rrcki-mail.modules'
 
@@ -34,7 +34,7 @@ export function loadModulePrefs(): ModulePrefs {
   try {
     const raw = localStorage.getItem(KEY)
     const saved: unknown = raw ? JSON.parse(raw) : {}
-    const prefs = { ...ALL_ENABLED }
+    const prefs = { ...DEFAULT_PREFS }
     if (saved && typeof saved === 'object') {
       for (const name of OPTIONAL_MODULES) {
         const value = (saved as Record<string, unknown>)[name]
@@ -43,7 +43,7 @@ export function loadModulePrefs(): ModulePrefs {
     }
     return prefs
   } catch {
-    return { ...ALL_ENABLED }
+    return { ...DEFAULT_PREFS }
   }
 }
 
@@ -62,5 +62,5 @@ export function enabledModules(prefs: ModulePrefs): ModuleName[] {
 
 export function moduleEnabled(name: ModuleName, prefs: ModulePrefs): boolean {
   if (REQUIRED_MODULES.includes(name)) return true
-  return prefs[name as OptionalModule] !== false
+  return prefs[name as OptionalModule] === true
 }
