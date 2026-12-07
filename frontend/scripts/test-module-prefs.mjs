@@ -7,8 +7,11 @@ import ts from 'typescript'
 
 class Store {
   constructor() { this.map = new Map() }
+  get length() { return this.map.size }
+  key(i) { return [...this.map.keys()][i] ?? null }
   getItem(key) { return this.map.has(key) ? this.map.get(key) : null }
   setItem(key, value) { this.map.set(key, String(value)) }
+  removeItem(key) { this.map.delete(key) }
 }
 globalThis.localStorage = new Store()
 
@@ -19,6 +22,16 @@ const code = ts.transpileModule(source, {
 }).outputText
 const mod = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
 const { DEFAULT_PREFS, enabledModules, loadModulePrefs, moduleEnabled, saveModulePrefs } = mod
+
+test('у существующих пользователей разделы остаются включёнными', () => {
+  globalThis.localStorage = new Store()
+  globalThis.localStorage.setItem('atom.theme.current', 'user@example.test')
+  assert.deepEqual(loadModulePrefs(), { deck: true, chat: true, files: true })
+  // выбор зафиксирован: повторная загрузка уже не зависит от признаков старой установки.
+  globalThis.localStorage = new Store()
+  globalThis.localStorage.setItem('rrcki-mail.modules', JSON.stringify({ deck: true, chat: true, files: true }))
+  assert.deepEqual(loadModulePrefs(), { deck: true, chat: true, files: true })
+})
 
 test('по умолчанию включены только обязательные разделы', () => {
   globalThis.localStorage = new Store()
