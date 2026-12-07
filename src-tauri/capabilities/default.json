@@ -243,6 +243,8 @@
     "allow-install-update",
     "allow-forget-attachment",
     "allow-nc-sharing-caps",
-    "allow-sanitize-composer-html"
+    "allow-sanitize-composer-html",
+    "allow-sender-aliases-get",
+    "allow-sender-aliases-set"
   ]
 }

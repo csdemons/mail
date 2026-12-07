@@ -14,6 +14,7 @@ mod diagnostics;
 
 pub use connect::*;
 pub use folders::*;
+pub(crate) use folders::{list_imap_folder_tree, shared_mailboxes};
 pub use content::*;
 pub use messages::*;
 pub use sending::*;
@@ -190,3 +191,23 @@ mod draft_key_tests {
     }
 }
 
+
+#[cfg(test)]
+mod shared_mailboxes_tests {
+    use super::{build_folder_tree, shared_mailboxes, RawFolder};
+
+    fn raw(id: &str) -> RawFolder {
+        RawFolder { id: id.into(), delimiter: Some("/".into()), special_use: None, selectable: true }
+    }
+
+    #[test]
+    fn shared_mailboxes_are_found_by_namespace() {
+        let folders = build_folder_tree(vec![
+            raw("shared/team@example.test/INBOX"),
+            raw("other users/support@example.test/Sent"),
+            raw("personal/ignored@example.test/INBOX"),
+        ]);
+        let found: std::collections::BTreeSet<_> = shared_mailboxes(&folders).map(|f| f.name.as_str()).collect();
+        assert_eq!(found, ["support@example.test", "team@example.test"].into());
+    }
+}

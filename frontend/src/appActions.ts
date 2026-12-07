@@ -24,6 +24,7 @@ export interface ActionsDeps {
   windowOpened: MutableRefObject<boolean>
   profile: { displayName?: string | null } | null
   myAddress: string
+  defaultSender: (folder?: string | null) => string | null
   sigs: SignatureSet | null
   signature: string
   replySignature: string
@@ -37,7 +38,7 @@ export function createActions(deps: ActionsDeps) {
   const {
     setNotice, folders, loadFolders, setConfirmDelete, setRowMenu, checked, pool, selected,
     setChecked, dropFromList, detail, windowOpened, profile, myAddress, sigs, signature,
-    replySignature, startDraft, meFor, inlineCompose,
+    replySignature, startDraft, meFor, defaultSender, inlineCompose,
   } = deps
 
   /** Письма, над которыми выполняется действие: отмеченные, иначе открытое. */
@@ -139,17 +140,25 @@ export function createActions(deps: ActionsDeps) {
     return { mode: 'new', to, cc: '', subject: '', body: withSignature('', signature), inReplyTo: null, references: null, files, signatureId: sigs?.newId ?? null }
   }
 
+  /** Папка → отправитель; `undefined` — новый черновик. */
+  function withSender(draft: Draft, folder?: string | null): Draft {
+    if (draft.from !== undefined) return draft
+    const from = defaultSender(folder)
+    return from ? { ...draft, from } : draft
+  }
+
   /** Открыть новое письмо отдельным окном; если окно не открылось — обычным окном-модалом. */
   function composeInWindow(draft: Draft) {
+    const outgoing = withSender(draft, null)
     // E2E: модальное окно вместо отдельного — тесты работают в одном окне.
-    if (inlineCompose) { startDraft(draft); return }
+    if (inlineCompose) { startDraft(outgoing); return }
     const from = profile?.displayName ? `${profile.displayName} <${myAddress}>` : myAddress
-    void api.openComposeWindow(JSON.stringify({ from, draft })).then(() => {
+    void api.openComposeWindow(JSON.stringify({ from, draft: outgoing })).then(() => {
       // Возврат фокуса в главное окно обновит папки и список после отправки.
       windowOpened.current = true
     }).catch((error) => {
       setNotice(`Не удалось открыть окно письма: ${errorText(error)}`)
-      startDraft(draft)
+      startDraft(outgoing)
     })
   }
 
@@ -159,10 +168,10 @@ export function createActions(deps: ActionsDeps) {
       return
     }
     if (mode === 'forward') {
-      void forwardDraft(detail, myAddress, replySignature).then(({ draft, error }) => { startDraft(draft, detail.folder); if (error) setNotice(error) })
+      void forwardDraft(detail, myAddress, replySignature).then(({ draft, error }) => { startDraft(withSender(draft, detail.folder), detail.folder); if (error) setNotice(error) })
       return
     }
-    startDraft(buildDraft(mode, detail, meFor(detail.folder), replySignature), detail.folder)
+    startDraft(withSender(buildDraft(mode, detail, meFor(detail.folder), replySignature), detail.folder), detail.folder)
   }
 
   function composeTo(to: string) {
@@ -175,11 +184,11 @@ export function createActions(deps: ActionsDeps) {
       const full = detail && messageKey(detail) === messageKey(m) ? detail : await api.getMessage(m.folder, m.uid)
       if (mode === 'forward') {
         const { draft, error } = await forwardDraft(full, myAddress, replySignature)
-        startDraft(draft, full.folder)
+        startDraft(withSender(draft, full.folder), full.folder)
         if (error) setNotice(error)
         return
       }
-      startDraft(buildDraft(mode, full, meFor(full.folder), replySignature), full.folder)
+      startDraft(withSender(buildDraft(mode, full, meFor(full.folder), replySignature), full.folder), full.folder)
     } catch (error) {
       setNotice(`Не удалось открыть письмо: ${errorText(error)}`)
     }

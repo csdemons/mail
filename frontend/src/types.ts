@@ -52,8 +52,9 @@ export interface Settings {
   ewsUrl?: string
   /** Exchange: адрес почты, если логин — DOMAIN\user. */
   address?: string
+  /** IMAP: адреса, от имени которых разрешено отправлять (Send As). */
+  sendAliases?: string[]
 }
-
 export interface LoginResult {
   account: Account
   warning: string | null

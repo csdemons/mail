@@ -73,6 +73,9 @@ pub struct Settings {
     /// Exchange: подключённые вручную ящики (общие, делегированные) — адреса.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mailboxes: Vec<String>,
+    /// IMAP: адреса, от имени которых разрешено отправлять (Send As), введённые вручную.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub send_aliases: Vec<String>,
 }
 
 pub const DEFAULT_NEXTCLOUD_URL: &str = "https://next.nrcki.ru/";

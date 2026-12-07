@@ -199,7 +199,10 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
   // Отправитель: свой адрес или подключённый ящик («Отправить как» / «от имени» — права даёт сервер).
   const [identities, setIdentities] = useState<Identity[]>([])
   const [sender, setSender] = useState<string | null>(draft.from ?? null)
-  useEffect(() => { api.sendIdentities().then(setIdentities).catch(() => undefined) }, [])
+  const [senderListError, setSenderListError] = useState("")
+  useEffect(() => {
+    api.sendIdentities().then(setIdentities).catch((err) => setSenderListError(errorText(err)))
+  }, [])
   const senderOf = (i: Identity) => (i.name && i.name !== i.address ? `${i.name} <${i.address}>` : i.address)
   const [to, setTo] = useState(draft.to)
   const [cc, setCc] = useState(draft.cc)
@@ -561,13 +564,16 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
         {dropping && <div className="drop-overlay"><Paperclip size={22} /> Отпустите, чтобы вложить файлы</div>}
         <div className="compose-header movable" onMouseDown={startMove} onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button, select, input')) setPos({ x: 0, y: 0 }) }} title="Перетащите, чтобы подвинуть окно; двойной щелчок — на место">
           <div><strong>{TITLES[draft.mode]}</strong>
-            {identities.length > 1 ? (
+            {sender || identities.length > 1 ? (
               <small className="from-pick">От:{' '}
                 <select aria-label="От кого" value={sender ?? ''} onChange={(e) => { setSender(e.target.value || null); changed.current = true }}>
-                  {identities.map((i) => <option key={i.address} value={i.own ? '' : i.address}>{i.own ? from : senderOf(i)}</option>)}
+                  {sender && !identities.some((i) => i.address.toLowerCase() === sender.toLowerCase()) && <option value={sender}>{sender}</option>}
+                  <option value="">{from}</option>
+                  {identities.filter((i) => !i.own).map((i) => <option key={i.address} value={i.address}>{senderOf(i)}</option>)}
                 </select>
               </small>
             ) : <small>От: {from}</small>}
+            {senderListError && <small role="status">Не удалось загрузить список отправителей: {senderListError}</small>}
           </div>
           <span className={`draft-status ${save.state}`} aria-live="polite" title={save.text ?? ''}>
             {save.state === 'saving' && <><Loader2 size={13} className="spin" /> Сохраняю черновик…</>}

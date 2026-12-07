@@ -132,6 +132,7 @@ pub async fn login(
         ews_url: exchange.clone().unwrap_or_default(),
         address: if exchange.is_some() { address.clone() } else { String::new() },
         mailboxes: mine.map(|p| p.mailboxes.clone()).unwrap_or_default(),
+        send_aliases: mine.map(|p| p.send_aliases.clone()).unwrap_or_default(),
     };
 
     let creds = creds_of(&s, password.clone());
@@ -810,6 +811,7 @@ pub async fn account_add(
         ews_url: exchange.clone().unwrap_or_default(),
         address: if exchange.is_some() { address.clone() } else { String::new() },
         mailboxes: Vec::new(),
+        send_aliases: Vec::new(),
     };
     let creds = creds_of(&s, password.clone());
     let conn = imap::connect(&creds).await?;

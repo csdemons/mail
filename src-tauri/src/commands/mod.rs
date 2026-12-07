@@ -145,6 +145,10 @@ pub struct AccountCtx {
 }
 
 impl AccountCtx {
+    /// Обновляет профиль в памяти после изменения настроек (например, адресов отправителя).
+    pub(crate) async fn set_profile(&self, p: Settings) {
+        *self.profile.lock().await = p;
+    }
     fn new(creds: Credentials, profile: Settings) -> Self {
         AccountCtx {
             key: account_key(&creds.username, &creds.host),

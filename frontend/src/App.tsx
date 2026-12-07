@@ -28,7 +28,7 @@ import { useOutbox } from './sending'
 import { signatureById } from './drafting'
 import { NO_FILTERS, UnifiedColumn, useAccounts } from './Accounts'
 import { saveView, savedView, type ModuleName, type ViewContext } from './viewContext'
-import FolderPicker from './FolderPicker'
+import FolderPicker, { sharedMailboxOf } from './FolderPicker'
 import { loadPrefs } from './notifications'
 import type { NotifyPrefs } from './notifications'
 import Splitter from './Splitter'
@@ -330,9 +330,13 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
   }, [])
 
   function mailboxOf(folder: string | null | undefined): string | null {
-    const path = folders.find((f) => f.id === folder)?.path ?? folder ?? ''
-    const m = /^shared\/([^/]+@[^/]+)(\/|$)/i.exec(path)
-    return m ? m[1].toLowerCase() : null
+    const current = folders.find((f) => f.id === folder)
+    if (current) {
+      const ownerId = sharedMailboxOf(folders, current)
+      const address = folders.find((f) => f.id === ownerId)?.name
+      if (address && /^[^@\s]+@[^@\s]+$/.test(address)) return address.toLowerCase()
+    }
+    return /^shared\/([^/]+@[^/]+)(\/|$)/i.exec(current?.path ?? folder ?? '')?.[1].toLowerCase() ?? null
   }
 
   /** «Я» для «Ответить всем»: свой адрес и ящик, из которого отвечают. */
@@ -409,7 +413,7 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
   } = createActions({
     setNotice, folders, loadFolders, setConfirmDelete, setRowMenu, checked, pool, selected,
     setChecked, dropFromList, detail, windowOpened, profile, myAddress, sigs, signature,
-    replySignature, startDraft, meFor, inlineCompose,
+    replySignature, startDraft, meFor, defaultSender: (folder) => mailboxOf(folder ?? folderId), inlineCompose,
   })
 
   const { views, viewsOpen, setViewsOpen, saveViewName, setSaveViewName, runView, storeViews, saveCurrentSearch, activeView } = useSavedViews({

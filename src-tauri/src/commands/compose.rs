@@ -145,11 +145,14 @@ pub struct Identity {
     pub(crate) own: bool,
 }
 
-pub(crate) async fn identities(ctx: &AccountCtx) -> Vec<Identity> {
+/// Адреса отправителя: свой, общие ящики/алиасы сервера и введённые вручную.
+/// Ошибка LIST не ломает композер: остаётся свой адрес, причина — в логе.
+pub(crate) async fn identities(ctx: &AccountCtx) -> Result<Vec<Identity>> {
     let p = ctx.profile().await;
     let own = p.email().to_lowercase();
     let mut out = vec![Identity { address: own.clone(), name: p.display_name.clone(), own: true }];
     let mut push = |address: String, name: String| {
+        let address = address.trim().to_lowercase();
         if address != own && crate::ews::valid_mailbox(&address) && !out.iter().any(|i| i.address == address) {
             out.push(Identity { address, name, own: false });
         }
@@ -161,11 +164,32 @@ pub(crate) async fn identities(ctx: &AccountCtx) -> Vec<Identity> {
         for a in &p.mailboxes {
             push(a.clone(), a.clone());
         }
-    } else if let Ok(folders) = with_ctx!(once ctx, c => imap::list_folders(c)) {
-        // Общие ящики IMAP (shared/<адрес>/…), если ящик назван адресом почты.
-        for f in folders.iter().filter(|f| f.depth == 1 && f.path.to_lowercase().starts_with("shared/")) {
-            let a = f.path[7..].to_lowercase();
-            push(a.clone(), a);
+    } else {
+        match with_ctx!(ctx, c => imap::list_imap_folder_tree(c)) {
+            Ok(folders) => {
+                for f in imap::shared_mailboxes(&folders) {
+                    push(f.name.clone(), f.name.clone());
+                }
+            }
+            Err(e) => log::warn!("shared mailboxes: {e}"),
+        }
+    }
+    for a in &p.send_aliases {
+        push(a.clone(), a.clone());
+    }
+    Ok(out)
+}
+
+/// Ручные адреса «От имени»: до 20 корректных адресов, без дублей.
+pub(crate) fn clean_aliases(addresses: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for a in addresses {
+        let v = a.trim().to_lowercase();
+        if crate::ews::valid_mailbox(&v) && !out.contains(&v) {
+            out.push(v);
+        }
+        if out.len() >= 20 {
+            break;
         }
     }
     out
@@ -178,7 +202,7 @@ pub(crate) async fn sender(ctx: &AccountCtx, from: Option<&str>) -> Result<(Opti
     let Some(from) = from.map(|f| f.trim().to_lowercase()).filter(|f| !f.is_empty() && !f.eq_ignore_ascii_case(&own)) else {
         return Ok((Some(p.display_name.clone()), own));
     };
-    let ids = identities(ctx).await;
+    let ids = identities(ctx).await?;
     let id = ids.into_iter().find(|i| i.address == from).ok_or_else(|| AppError::Other(format!("Ящик {from} не подключён — отправить от его имени нельзя")))?;
     Ok(((id.name != id.address).then_some(id.name), id.address))
 }
@@ -186,9 +210,24 @@ pub(crate) async fn sender(ctx: &AccountCtx, from: Option<&str>) -> Result<(Opti
 #[tauri::command]
 pub async fn send_identities(state: State<'_, AppState>) -> Result<Vec<Identity>> {
     let ctx = state.ctx().await?;
-    Ok(identities(&ctx).await)
+    identities(&ctx).await
 }
 
+/// Ручные адреса отправителя для IMAP (Send As).
+#[tauri::command]
+pub async fn sender_aliases_get(state: State<'_, AppState>) -> Result<Vec<String>> {
+    Ok(state.ctx().await?.profile().await.send_aliases.clone())
+}
+
+#[tauri::command]
+pub async fn sender_aliases_set(app: AppHandle, state: State<'_, AppState>, addresses: Vec<String>) -> Result<Vec<String>> {
+    let ctx = state.ctx().await?;
+    let mut p = ctx.profile().await;
+    p.send_aliases = clean_aliases(&addresses);
+    settings::save(&app, &p)?;
+    ctx.set_profile(p.clone()).await;
+    Ok(p.send_aliases)
+}
 /// Подключённые ящики Exchange (общие, делегированные).
 #[tauri::command]
 pub async fn mailboxes_get(state: State<'_, AppState>) -> Result<MailboxSet> {
@@ -1095,6 +1134,19 @@ pub fn sanitize_composer_html(html: String) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sender_aliases_are_cleaned_and_capped() {
+        let input: Vec<String> = vec![
+            " Team@Example.test ".into(),
+            "team@example.test".into(),
+            "not-an-email".into(),
+            "second@example.test".into(),
+        ];
+        assert_eq!(clean_aliases(&input), ["team@example.test", "second@example.test"]);
+        let many: Vec<String> = (0..30).map(|i| format!("u{i}@example.test")).collect();
+        assert_eq!(clean_aliases(&many).len(), 20);
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("rrcki-{tag}-{}", std::process::id()));
