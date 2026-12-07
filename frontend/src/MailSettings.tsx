@@ -262,6 +262,24 @@ export function OfflineSettings({ onNotice }: { onNotice: (text: string) => void
 export function SendingSettings() {
   const [p, setP] = useState<SendPrefs>(loadSendPrefs)
   const update = (patch: Partial<SendPrefs>) => setP((cur) => { const next = { ...cur, ...patch }; saveSendPrefs(next); return next })
+  const [aliases, setAliases] = useState<string[] | null>(null)
+  const [alias, setAlias] = useState("")
+  const [aliasError, setAliasError] = useState("")
+  useEffect(() => { api.senderAliasesGet().then(setAliases).catch(() => setAliases([])) }, [])
+  async function saveAliases(next: string[]) {
+    try {
+      setAliases(await api.senderAliasesSet(next))
+      setAliasError("")
+    } catch (e) {
+      setAliasError(errorText(e))
+    }
+  }
+  function addAlias() {
+    const v = alias.trim().toLowerCase()
+    if (!v) return
+    if (!aliases?.includes(v)) void saveAliases([...(aliases ?? []), v])
+    setAlias("")
+  }
   return (
     <div className="settings-section notify-settings">
       <strong><Send size={15} /> Отправка</strong>
@@ -283,6 +301,19 @@ export function SendingSettings() {
           <option value="never">никогда не отправлять</option>
         </select>
       </label>
+      <span className="settings-hint">Адреса отправителя: от имени подключённых ящиков (Send As). Для IMAP — если сервер разрешает отправку от этих адресов; для Exchange общие ящики находятся автоматически.</span>
+      <div className="trusted-add">
+        <input aria-label="Адрес отправителя" value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="team@example.test" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addAlias() } }} />
+        <button type="button" className="secondary-button" onClick={addAlias}><Plus size={14} /> Добавить</button>
+      </div>
+      {aliasError && <span className="settings-hint" role="alert">Не удалось сохранить: {aliasError}</span>}
+      <div className="trusted-list">
+        {(aliases ?? []).map((a) => (
+          <span className="trusted-chip" key={a}>{a}
+            <button type="button" aria-label={`Убрать ${a}`} title="Убрать" onClick={() => void saveAliases((aliases ?? []).filter((x) => x !== a))}><X size={12} /></button>
+          </span>
+        ))}
+      </div>
     </div>
   )
 }

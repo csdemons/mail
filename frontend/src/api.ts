@@ -86,6 +86,8 @@ export const api = {
   sendWait: (id: number) => invoke<SendResult>('send_wait', { id }),
   sendCancel: (id: number) => invoke<boolean>('send_cancel', { id }),
   sendNow: (id: number) => invoke<void>('send_now', { id }),
+  senderAliasesGet: () => invoke<string[]>('sender_aliases_get'),
+  senderAliasesSet: (addresses: string[]) => invoke<string[]>('sender_aliases_set', { addresses }),
   scheduledList: () => invoke<Scheduled[]>('scheduled_list'),
   scheduledSendNow: (folder: string, uid: number, resend = false) => invoke<SendResult>('scheduled_send_now', { folder, uid, resend }),
   scheduledCancel: (folder: string, uid: number) => invoke<void>('scheduled_cancel', { folder, uid }),

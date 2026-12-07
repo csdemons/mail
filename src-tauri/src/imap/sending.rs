@@ -14,9 +14,14 @@ pub async fn append_sent(conn: &mut Connection, raw: &[u8]) -> Result<String> {
     }
     // От имени общего ящика — копия в его «Отправленные», если она есть и доступна.
     if let Some(from) = from_address(raw) {
-        if let Ok(folders) = list_folders(conn).await {
+        if let Ok(folders) = list_imap_folder_tree(conn).await {
+            let mailbox = shared_mailboxes(&folders).find(|f| f.name.eq_ignore_ascii_case(&from));
             let prefix = format!("shared/{from}/").to_lowercase();
-            if let Some(f) = folders.iter().find(|f| f.role == FolderRole::Sent && f.path.to_lowercase().starts_with(&prefix)) {
+            if let Some(f) = folders.iter().find(|f| {
+                f.selectable && f.role == FolderRole::Sent
+                    && (mailbox.is_some_and(|m| f.parent.as_deref() == Some(m.id.as_str()))
+                        || f.path.to_lowercase().starts_with(&prefix))
+            }) {
                 conn.selected = None;
                 if conn.imap()?.append(&f.id, Some("(\\Seen)"), None, raw).await.is_ok() {
                     return Ok(f.id.clone());

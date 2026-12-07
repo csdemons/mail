@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sender-aliases-get"
+description = "Enables the sender_aliases_get command without any pre-configured scope."
+commands.allow = ["sender_aliases_get"]
+
+[[permission]]
+identifier = "deny-sender-aliases-get"
+description = "Denies the sender_aliases_get command without any pre-configured scope."
+commands.deny = ["sender_aliases_get"]

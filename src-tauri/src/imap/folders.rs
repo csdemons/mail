@@ -207,6 +207,30 @@ pub async fn list_folders(conn: &mut Connection) -> Result<Vec<Folder>> {
     if let Some(e) = conn.ews() {
         return e.list_folders().await;
     }
+    let mut folders = list_imap_folder_tree(conn).await?;
+    for folder in folders.iter_mut().filter(|f| f.selectable) {
+        // STATUS не должен ронять весь список, если одна папка недоступна.
+        // Отказ сервера (NO/BAD) — просто нет счётчика. Любая другая ошибка
+        // (неразобранный ответ, обрыв) портит соединение: переподключаемся.
+        match conn.imap()?.status(&folder.id, "(MESSAGES UNSEEN)").await {
+            Ok(mb) => {
+                folder.total = mb.exists;
+                // RuPost иногда отдаёт мусорный UNSEEN (например, 4141792512 при 0 писем).
+                folder.unseen = mb.unseen.unwrap_or(0).min(mb.exists);
+            }
+            Err(async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_)) => {}
+            Err(e) => {
+                log::warn!("STATUS {} failed: {e}", folder.id);
+                conn.reconnect().await?;
+            }
+        }
+    }
+    conn.selected = None;
+    Ok(folders)
+}
+
+/// Дерево IMAP для операций, которым не нужны счётчики папок.
+pub(crate) async fn list_imap_folder_tree(conn: &mut Connection) -> Result<Vec<Folder>> {
     let mut names: Vec<_> = conn
         .imap()?
         .list(Some(""), Some("*"))
@@ -251,27 +275,16 @@ pub async fn list_folders(conn: &mut Connection) -> Result<Vec<Folder>> {
         });
     }
     drop(names);
+    Ok(build_folder_tree(raw))
+}
 
-    let mut folders = build_folder_tree(raw);
-    for folder in folders.iter_mut().filter(|f| f.selectable) {
-        // STATUS не должен ронять весь список, если одна папка недоступна.
-        // Отказ сервера (NO/BAD) — просто нет счётчика. Любая другая ошибка
-        // (неразобранный ответ, обрыв) портит соединение: переподключаемся.
-        match conn.imap()?.status(&folder.id, "(MESSAGES UNSEEN)").await {
-            Ok(mb) => {
-                folder.total = mb.exists;
-                // RuPost иногда отдаёт мусорный UNSEEN (например, 4141792512 при 0 писем).
-                folder.unseen = mb.unseen.unwrap_or(0).min(mb.exists);
-            }
-            Err(async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_)) => {}
-            Err(e) => {
-                log::warn!("STATUS {} failed: {e}", folder.id);
-                conn.reconnect().await?;
-            }
-        }
-    }
-    conn.selected = None;
-    Ok(folders)
+/// Узлы общих ящиков: дети корня `shared` / `other users` / `public folders`.
+pub(crate) fn shared_mailboxes(folders: &[Folder]) -> impl Iterator<Item = &Folder> {
+    let roots: std::collections::HashSet<&str> = folders.iter()
+        .filter(|f| f.parent.is_none() && is_shared_root(&f.id))
+        .map(|f| f.id.as_str())
+        .collect();
+    folders.iter().filter(move |f| f.parent.as_deref().is_some_and(|p| roots.contains(p)))
 }
 
 // ---------------------------------------------------------------- письма
