@@ -99,7 +99,7 @@ pub async fn save_draft(conn: &mut Connection, raw: &[u8], key: &str, replace: O
     }
     if !uids.is_empty() {
         let _: Vec<Fetch> = conn.imap()?.uid_store(uid_set(&uids), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
-        expunge_uids(conn, &uids).await?;
+        expunge_uids(conn, &uids, false).await?;
     }
     if let Some((f, u)) = replace.filter(|(f, _)| *f != folder) {
         remove_message(conn, f, u).await?;
@@ -127,7 +127,7 @@ pub async fn discard_draft(conn: &mut Connection, key: &str, replace: Option<(&s
     if !uids.is_empty() {
         conn.ensure_selected(&folder).await?;
         let _: Vec<Fetch> = conn.imap()?.uid_store(uid_set(&uids), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
-        expunge_uids(conn, &uids).await?;
+        expunge_uids(conn, &uids, false).await?;
     }
     Ok(())
 }
@@ -354,7 +354,7 @@ pub async fn remove_message(conn: &mut Connection, folder: &str, uid: u32) -> Re
     }
     conn.ensure_selected(folder).await?;
     let _: Vec<Fetch> = conn.imap()?.uid_store(uid.to_string(), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
-    expunge_uids(conn, &[uid]).await
+    expunge_uids(conn, &[uid], false).await
 }
 
 // ---------------------------------------------------------------- шаблоны и сроки флажков
@@ -561,10 +561,12 @@ fn addressable_expunge(uidplus: bool, rev2: bool) -> bool {
     uidplus || rev2
 }
 
-fn expunge_plan(addressable: bool) -> Removed {
-    if addressable { Removed::Yes } else { Removed::Deferred }
+/// Адресный EXPUNGE, если сервер умеет; иначе — обычный, но только для
+/// явного действия пользователя (`allow_plain`). Фоновая очистка его не делает:
+/// обычный EXPUNGE уносит и письма, помеченные другими клиентами.
+fn expunge_plan(addressable: bool, allow_plain: bool) -> Removed {
+    if addressable || allow_plain { Removed::Yes } else { Removed::Deferred }
 }
-
 /// Умеет ли сервер удалять выборочно (UID EXPUNGE).
 async fn supports_uid_expunge(conn: &mut Connection) -> bool {
     #[cfg(debug_assertions)]
@@ -581,21 +583,27 @@ async fn supports_uid_expunge(conn: &mut Connection) -> bool {
 /// которые другой клиент пометил \Deleted (гонку между SEARCH и EXPUNGE закрыть
 /// нельзя). Поэтому EXPUNGE не выполняется вовсе, письма остаются помеченными
 /// и верхний уровень получает `Removed::Deferred`, а не «удалено».
-async fn expunge_uids(conn: &mut Connection, uids: &[u32]) -> Result<Removed> {
-
+async fn expunge_uids(conn: &mut Connection, uids: &[u32], allow_plain: bool) -> Result<Removed> {
     let uidplus = supports_uid_expunge(conn).await;
-    match expunge_plan(uidplus) {
-        Removed::Yes => {
+    match expunge_plan(uidplus, allow_plain) {
+        Removed::Yes if uidplus => {
             let _: Vec<_> = conn.imap()?.uid_expunge(uid_set(uids)).await?.try_collect().await?;
             Ok(Removed::Yes)
         }
+        Removed::Yes => {
+            // Сервер без UIDPLUS: адресно удалить только наши письма нельзя.
+            // Для явного удаления/перемещения — обычный EXPUNGE, как в других клиентах;
+            // письма, помеченные \\Deleted другими клиентами, тоже уйдут.
+            log::warn!("EXPUNGE без UIDPLUS: удаляются все письма с \\Deleted");
+            let _: Vec<_> = conn.imap()?.expunge().await?.try_collect().await?;
+            Ok(Removed::Yes)
+        }
         Removed::Deferred => {
-            log::warn!("EXPUNGE не выполняется без UIDPLUS: письма оставлены с \\Deleted");
+            log::warn!("EXPUNGE не выполняется: фоновая очистка без UIDPLUS");
             Ok(Removed::Deferred)
         }
     }
-}
-/// Перемещает письма в другую папку (UID MOVE, без него — COPY + удаление).
+}/// Перемещает письма в другую папку (UID MOVE, без него — COPY + удаление).
 pub async fn move_messages(conn: &mut Connection, folder: &str, uids: &[u32], target: &str) -> Result<()> {
     if let Some(e) = conn.ews() {
         return e.move_messages(folder, uids, target).await;
@@ -609,14 +617,9 @@ pub async fn move_messages(conn: &mut Connection, folder: &str, uids: &[u32], ta
         conn.imap()?.uid_mv(uid_set(uids), target).await?;
     } else {
         // COPY + пометка дали бы «висящую» копию, а адресно удалить исходник нечем.
-        if !supports_uid_expunge(conn).await {
-            return Err(AppError::Other(
-                "Сервер IMAP не поддерживает MOVE или адресное удаление — перемещение недоступно. Скопируйте письма вручную.".into(),
-            ));
-        }
         conn.imap()?.uid_copy(uid_set(uids), target).await?;
         let _: Vec<Fetch> = conn.imap()?.uid_store(uid_set(uids), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
-        expunge_uids(conn, uids).await?;
+        expunge_uids(conn, uids, true).await?;
     }
     Ok(())
 }
@@ -636,14 +639,9 @@ pub async fn delete_messages(conn: &mut Connection, folder: &str, uids: &[u32], 
             Ok(false)
         }
         _ => {
-            if !supports_uid_expunge(conn).await {
-                return Err(AppError::Other(
-                    "Сервер IMAP не поддерживает адресное удаление — безвозвратное удаление недоступно. Переместите письмо в «Корзину».".into(),
-                ));
-            }
             conn.ensure_selected(folder).await?;
             let _: Vec<Fetch> = conn.imap()?.uid_store(uid_set(uids), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
-            Ok(expunge_uids(conn, uids).await?.is_final())
+            Ok(expunge_uids(conn, uids, true).await?.is_final())
         }
     }
 }
@@ -663,12 +661,15 @@ mod removal_tests {
     }
 
     #[test]
-    fn without_uidplus_deletion_is_only_deferred() {
-        // Без UIDPLUS обычный EXPUNGE не выполняется: иначе гонка с другим
-        // клиентом удаляла бы чужие письма. Верхний уровень обязан узнать,
-        // что удаление отложено, а не считать его окончательным.
-        assert_eq!(expunge_plan(true), Removed::Yes);
-        assert_eq!(expunge_plan(false), Removed::Deferred);
+    fn background_cleanup_without_uidplus_is_deferred() {
+        assert_eq!(expunge_plan(false, false), Removed::Deferred, "фоновая очистка не делает обычный EXPUNGE");
+        assert!(!Removed::Deferred.is_final());
+    }
+
+    #[test]
+    fn user_delete_without_uidplus_falls_back_to_plain_expunge() {
+        assert_eq!(expunge_plan(false, true), Removed::Yes, "явное удаление работает и без UIDPLUS");
+        assert_eq!(expunge_plan(true, true), Removed::Yes);
         assert!(Removed::Yes.is_final());
         assert!(!Removed::Deferred.is_final());
     }
