@@ -588,9 +588,14 @@ pub async fn move_messages(state: State<'_, AppState>, folder: String, uids: Vec
 
 /// РЈРґР°Р»РёС‚СЊ РїРёСЃСЊРјР°: РІ РєРѕСЂР·РёРЅСѓ `trash` РёР»Рё (РёР· РєРѕСЂР·РёРЅС‹) РЅР°СЃРѕРІСЃРµРј. `true` вЂ” РЅР°СЃРѕРІСЃРµРј.
 #[tauri::command]
-pub async fn delete_messages(state: State<'_, AppState>, folder: String, uids: Vec<u32>, trash: Option<String>) -> Result<bool> {
+pub async fn delete_messages(
+    state: State<'_, AppState>,
+    folder: String,
+    uids: Vec<u32>,
+    trash: Option<String>,
+) -> Result<imap::DeleteOutcome> {
     let ctx = state.ctx().await?;
-    let direct = if queue_first(&ctx).await {
+    let direct: Option<imap::DeleteOutcome> = if queue_first(&ctx).await {
         None
     } else {
         match with_ctx!(ctx, c => imap::delete_messages(c, &folder, &uids, trash.as_deref())) {
@@ -599,20 +604,19 @@ pub async fn delete_messages(state: State<'_, AppState>, folder: String, uids: V
             Err(e) => return Err(e),
         }
     };
-    let permanent = match direct {
+    let outcome = match direct {
         Some(p) => p,
         None => {
             let targets = targets(&ctx, &folder, &uids).await;
             enqueue(&ctx, Op::Delete { folder: folder.clone(), targets, trash: trash.clone() }).await?;
-            trash.as_deref().is_none_or(|t| t == folder)
+            imap::DeleteOutcome::Queued
         }
     };
     if let Some(st) = local(&ctx).await {
         st.remove(&folder, &uids);
     }
-    Ok(permanent)
+    Ok(outcome)
 }
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnifiedItem {

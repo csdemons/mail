@@ -14,14 +14,15 @@
     "test:paste": "node --test scripts/test-paste-clipboard.mjs",
     "test:inline": "node --test scripts/test-inline-images.mjs",
     "build:legacy": "node scripts/pdfjs-assets.mjs && tsc -b && vite build --mode legacy",
-    "test": "npm run test:poll && npm run test:talk && npm run test:autogrow && npm run test:paste && npm run test:inline && npm run test:trusted && npm run test:rail && npm run test:modules && npm run test:personal && npm run test:extra && npm run test:talk-feed && npm run test:sender-defaults",
+    "test": "npm run test:poll && npm run test:talk && npm run test:autogrow && npm run test:paste && npm run test:inline && npm run test:trusted && npm run test:rail && npm run test:modules && npm run test:personal && npm run test:extra && npm run test:talk-feed && npm run test:sender-defaults && npm run test:delete-outcome",
     "test:trusted": "node --test scripts/test-trusted-recipients.mjs",
     "test:rail": "node --test scripts/test-rail-badge.mjs",
     "test:modules": "node --test scripts/test-module-prefs.mjs",
     "test:personal": "node --test scripts/test-personal-theme.mjs",
     "test:extra": "node --test scripts/test-fe-extra.mjs",
     "test:talk-feed": "node --test scripts/test-talk-feed.mjs",
-    "test:sender-defaults": "node --test scripts/test-sender-defaults.mjs"
+    "test:sender-defaults": "node --test scripts/test-sender-defaults.mjs",
+    "test:delete-outcome": "node --test scripts/test-delete-outcome.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",

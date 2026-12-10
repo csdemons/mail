@@ -6,6 +6,7 @@ import { api, errorText, messageKey } from './api'
 import { trashFor } from './FolderPicker'
 import { buildDraft, ensureArchive, forwardDraft, withSignature } from './mailActions'
 import { byFolder, folderLabel } from './mailLabels'
+import { deleteNotice } from './mailDelete'
 import type { Draft, Folder, MessageDetail, MessageSummary, PickedFile, SignatureSet, UnifiedItem } from './types'
 
 export interface ActionsDeps {
@@ -91,10 +92,9 @@ export function createActions(deps: ActionsDeps) {
     const trash = trashFor(folders, source)
     const toTrash = !permanentAsked && trash && trash.id !== source ? trash.id : null
     try {
-      const permanent = await api.deleteMessages(source, items.map((m) => m.uid), toTrash)
-      dropFromList(items, permanent ? null : toTrash)
-      const n = items.length === 1 ? 'Письмо' : `Писем: ${items.length},`
-      setNotice(permanent ? `${n} удалено безвозвратно.` : `${n} перемещено в корзину.`)
+      const outcome = await api.deleteMessages(source, items.map((m) => m.uid), toTrash)
+      dropFromList(items, outcome === 'permanentlyDeleted' ? null : toTrash)
+      setNotice(deleteNotice[outcome])
     } catch (error) {
       setNotice(`Не удалось удалить: ${errorText(error)}`)
     }
