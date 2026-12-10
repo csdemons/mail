@@ -152,7 +152,7 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
   }
 
   const notify = useCallback((t: string) => { if (onNotice) onNotice(t); else setError(t) }, [onNotice])
-  const { files, setFiles, previews, pickFiles, dropFile, onPaste } = useTalkAttachments(editing !== null, notify, setError)
+  const { files, setFiles, previews, pickFiles, dropFile, onPaste, dropping, setDropping, dropFiles } = useTalkAttachments(editing !== null, notify, setError)
 
   // Просмотр файлов беседы: стрелками листаются все фото и документы беседы по порядку.
   const viewFiles = useMemo(() => messages.filter((m) => !m.deleted).flatMap((m) => m.files.filter(viewable)), [messages])
@@ -752,7 +752,7 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
               <TalkCompose {...{
                 send, files, previews, sending, dropFile, replyTo, setReplyTo, editing, cancelEdit, pickFiles, mentions,
                 mentionSel, pickMention, emojiOpen, insertEmoji, inputRef, draft, onDraftChange, onPaste, setMentionSel,
-                setMentions, setEmojiOpen, setPollOpen, silent, setSilent, notify, sendVoice,
+                setMentions, setEmojiOpen, setPollOpen, silent, setSilent, notify, sendVoice, dropping, setDropping, dropFiles,
               }} features={features} threadTitle={threadTitle} setThreadTitle={setThreadTitle} onSchedule={(at) => void send(at)} />
             )}
           </>
