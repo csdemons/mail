@@ -1,6 +1,7 @@
 import { useEffect, useState, type ClipboardEvent } from 'react'
 
 import { api, errorText } from './api'
+import { fileToBase64 } from './mailTools'
 import { attachmentsFromPaste } from './pasteAttachments'
 import { isFilePaste, type PasteData } from './pasteClipboard'
 import type { PickedFile } from './types'
@@ -8,6 +9,7 @@ import type { PickedFile } from './types'
 /** Вложения сообщения чата: выбор файлов, вставка из буфера обмена (картинки — с превью). */
 export function useTalkAttachments(editing: boolean, notify: (text: string) => void, setError: (text: string) => void) {
   const [files, setFiles] = useState<PickedFile[]>([])
+  const [dropping, setDropping] = useState(false)
   // Картинки из буфера обмена, ожидающие отправки: превью по id вложения.
   const [previews, setPreviews] = useState<Record<string, string>>({})
   useEffect(() => {
@@ -28,13 +30,27 @@ export function useTalkAttachments(editing: boolean, notify: (text: string) => v
     }
   }
 
+  /** Файлы, перетащенные в поле сообщения. */
+  async function dropFiles(list: FileList) {
+    setDropping(false)
+    if (editing) return
+    const picked: PickedFile[] = []
+    for (const file of Array.from(list)) {
+      try {
+        picked.push(await api.attachData(file.name, await fileToBase64(file)))
+      } catch (e) {
+        notify(`Не приложено: ${file.name}: ${errorText(e)}`)
+      }
+    }
+    if (picked.length > 0) await addAttachments(picked, 'Приложено')
+  }
   function dropFile(id: string) {
     setFiles((list) => list.filter((f) => f.id !== id))
     void api.forgetAttachment(id)
   }
 
   /** Вложения, вставленные из буфера обмена: в списке файлов, картинки — с превью. */
-  async function addPasted(list: PickedFile[]) {
+  async function addAttachments(list: PickedFile[], verb = 'Вставлено') {
     if (list.length === 0) return
     setFiles((f) => [...f, ...list])
     for (const p of list) {
@@ -43,7 +59,12 @@ export function useTalkAttachments(editing: boolean, notify: (text: string) => v
         if (url) setPreviews((x) => ({ ...x, [p.id]: url }))
       }
     }
-    notify(list.length === 1 ? `Вставлено: ${list[0].name}` : `Вставлено файлов: ${list.length}`)
+    notify(list.length === 1 ? `${verb}: ${list[0].name}` : `${verb} файлов: ${list.length}`)
+  }
+
+  /** Ctrl+V: файлы из буфера — вложениями. */
+  async function addPasted(list: PickedFile[]) {
+    await addAttachments(list)
   }
 
   /**
@@ -73,5 +94,5 @@ export function useTalkAttachments(editing: boolean, notify: (text: string) => v
     }
   }
 
-  return { files, setFiles, previews, pickFiles, dropFile, onPaste }
+  return { files, setFiles, previews, pickFiles, dropFile, onPaste, dropping, setDropping, dropFiles }
 }

@@ -46,9 +46,13 @@ export interface TalkComposeProps {
   setSilent: React.Dispatch<React.SetStateAction<boolean>>
   notify: (t: string) => void
   sendVoice: (blob: Blob, ext: string) => Promise<void>
+  /** Файлы тащат в поле сообщения. */
+  dropping: boolean
+  setDropping: (value: boolean) => void
+  dropFiles: (list: FileList) => Promise<void>
 }
 
-export default function TalkCompose({ features, threadTitle, setThreadTitle, onSchedule, send, files, previews, sending, dropFile, replyTo, setReplyTo, editing, cancelEdit, pickFiles, mentions, mentionSel, pickMention, emojiOpen, insertEmoji, inputRef, draft, onDraftChange, onPaste, setMentionSel, setMentions, setEmojiOpen, setPollOpen, silent, setSilent, notify, sendVoice }: TalkComposeProps) {
+export default function TalkCompose({ features, threadTitle, setThreadTitle, onSchedule, send, files, previews, sending, dropFile, replyTo, setReplyTo, editing, cancelEdit, pickFiles, mentions, mentionSel, pickMention, emojiOpen, insertEmoji, inputRef, draft, onDraftChange, onPaste, setMentionSel, setMentions, setEmojiOpen, setPollOpen, silent, setSilent, notify, sendVoice, dropping, setDropping, dropFiles }: TalkComposeProps) {
   const [pickTime, setPickTime] = useState(false)
   // Поле ввода растёт под текст: длинное сообщение видно целиком, выше предела — прокрутка.
   useAutoGrow(inputRef, draft)
@@ -62,7 +66,11 @@ export default function TalkCompose({ features, threadTitle, setThreadTitle, onS
   return (<>
     {/* Окно выбора времени — вне формы: его кнопки не должны отправлять сообщение. */}
     {pickTime && <DuePicker title="Отправить позже" hint="Сообщение уйдёт в это время, даже если программа будет закрыта" action="Отложить" onClose={() => setPickTime(false)} onPick={(d) => { setPickTime(false); onSchedule(d) }} />}
-    <form className="talk-compose" onSubmit={(e) => { e.preventDefault(); void send() }}>
+    <form className={`talk-compose ${dropping ? "dropping" : ""}`} onSubmit={(e) => { e.preventDefault(); void send() }}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); if (!editing && !sending) { e.dataTransfer.dropEffect = "copy"; setDropping(true) } } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false) }}
+      onDrop={(e) => { if (e.dataTransfer.files.length > 0) { e.preventDefault(); e.stopPropagation(); if (!editing && !sending) void dropFiles(e.dataTransfer.files); else setDropping(false) } }}>
+      {dropping && <div className="drop-overlay"><Paperclip size={22} /> Отпустите, чтобы приложить файлы</div>}
       {files.length > 0 && (
         <div className="talk-pending">
           {files.map((f) => (

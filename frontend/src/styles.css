@@ -400,7 +400,7 @@ body.deck-dragging, body.deck-dragging * { cursor: grabbing !important; }
 .talk-quote.replying { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
 .talk-quote.replying button { margin-left: auto; border: 0; background: transparent; color: var(--muted); }
 .talk-system { align-self: center; font-size: 11px; color: var(--muted); }
-.talk-compose { border-top: 1px solid var(--line); padding: 10px 12px; }
+.talk-compose { position: relative; border-top: 1px solid var(--line); padding: 10px 12px; }
 .talk-input-row { display: flex; gap: 8px; align-items: flex-end; }
 .talk-input-row textarea { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font: inherit; background: var(--surface); color: inherit; }
 .talk-readonly { padding: 12px; text-align: center; }
