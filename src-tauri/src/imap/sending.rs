@@ -99,7 +99,7 @@ pub async fn save_draft(conn: &mut Connection, raw: &[u8], key: &str, replace: O
     }
     if !uids.is_empty() {
         let _: Vec<Fetch> = conn.imap()?.uid_store(uid_set(&uids), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
-        expunge_uids(conn, &uids, false).await?;
+        expunge_uids(conn, &uids).await?;
     }
     if let Some((f, u)) = replace.filter(|(f, _)| *f != folder) {
         remove_message(conn, f, u).await?;
@@ -127,7 +127,7 @@ pub async fn discard_draft(conn: &mut Connection, key: &str, replace: Option<(&s
     if !uids.is_empty() {
         conn.ensure_selected(&folder).await?;
         let _: Vec<Fetch> = conn.imap()?.uid_store(uid_set(&uids), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
-        expunge_uids(conn, &uids, false).await?;
+        expunge_uids(conn, &uids).await?;
     }
     Ok(())
 }
@@ -354,7 +354,7 @@ pub async fn remove_message(conn: &mut Connection, folder: &str, uid: u32) -> Re
     }
     conn.ensure_selected(folder).await?;
     let _: Vec<Fetch> = conn.imap()?.uid_store(uid.to_string(), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
-    expunge_uids(conn, &[uid], false).await
+    expunge_uids(conn, &[uid]).await
 }
 
 // ---------------------------------------------------------------- шаблоны и сроки флажков
@@ -561,11 +561,8 @@ fn addressable_expunge(uidplus: bool, rev2: bool) -> bool {
     uidplus || rev2
 }
 
-/// Адресный EXPUNGE, если сервер умеет; иначе — обычный, но только для
-/// явного действия пользователя (`allow_plain`). Фоновая очистка его не делает:
-/// обычный EXPUNGE уносит и письма, помеченные другими клиентами.
-fn expunge_plan(addressable: bool, allow_plain: bool) -> Removed {
-    if addressable || allow_plain { Removed::Yes } else { Removed::Deferred }
+fn expunge_plan(addressable: bool) -> Removed {
+    if addressable { Removed::Yes } else { Removed::Deferred }
 }
 /// Умеет ли сервер удалять выборочно (UID EXPUNGE).
 async fn supports_uid_expunge(conn: &mut Connection) -> bool {
@@ -583,67 +580,120 @@ async fn supports_uid_expunge(conn: &mut Connection) -> bool {
 /// которые другой клиент пометил \Deleted (гонку между SEARCH и EXPUNGE закрыть
 /// нельзя). Поэтому EXPUNGE не выполняется вовсе, письма остаются помеченными
 /// и верхний уровень получает `Removed::Deferred`, а не «удалено».
-async fn expunge_uids(conn: &mut Connection, uids: &[u32], allow_plain: bool) -> Result<Removed> {
-    let uidplus = supports_uid_expunge(conn).await;
-    match expunge_plan(uidplus, allow_plain) {
-        Removed::Yes if uidplus => {
-            let _: Vec<_> = conn.imap()?.uid_expunge(uid_set(uids)).await?.try_collect().await?;
-            Ok(Removed::Yes)
-        }
+async fn expunge_uids(conn: &mut Connection, uids: &[u32]) -> Result<Removed> {
+    let addressable = !uids.is_empty() && supports_uid_expunge(conn).await;
+    match expunge_plan(addressable) {
         Removed::Yes => {
-            // Сервер без UIDPLUS: адресно удалить только наши письма нельзя.
-            // Для явного удаления/перемещения — обычный EXPUNGE, как в других клиентах;
-            // письма, помеченные \\Deleted другими клиентами, тоже уйдут.
-            log::warn!("EXPUNGE без UIDPLUS: удаляются все письма с \\Deleted");
-            let _: Vec<_> = conn.imap()?.expunge().await?.try_collect().await?;
+            let _: Vec<_> = conn
+                .imap()?
+                .uid_expunge(uid_set(uids))
+                .await?
+                .try_collect()
+                .await?;
             Ok(Removed::Yes)
         }
-        Removed::Deferred => {
-            log::warn!("EXPUNGE не выполняется: фоновая очистка без UIDPLUS");
-            Ok(Removed::Deferred)
-        }
+        Removed::Deferred => Ok(Removed::Deferred),
     }
-}/// Перемещает письма в другую папку (UID MOVE, без него — COPY + удаление).
-pub async fn move_messages(conn: &mut Connection, folder: &str, uids: &[u32], target: &str) -> Result<()> {
-    if let Some(e) = conn.ews() {
-        return e.move_messages(folder, uids, target).await;
-    }
+}
+/// Результат удаления для интерфейса: что именно произошло на сервере.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DeleteOutcome {
+    Noop,
+    MovedToTrash,
+    CopiedToTrashSourceMarked,
+    PermanentlyDeleted,
+    MarkedForDeletion,
+    Queued,
+}
+
+/// Перемещение без обёртки: возвращает, удалён ли оригинал адресно.
+async fn move_messages_with_outcome(
+    conn: &mut Connection,
+    folder: &str,
+    uids: &[u32],
+    target: &str,
+) -> Result<Removed> {
     if uids.is_empty() || folder == target {
-        return Ok(());
+        return Ok(Removed::Yes);
     }
+    if let Some(ews) = conn.ews() {
+        ews.move_messages(folder, uids, target).await?;
+        return Ok(Removed::Yes);
+    }
+
     let can_move = has_capability(conn, "MOVE").await;
     conn.ensure_selected(folder).await?;
+
+    let ids = uid_set(uids);
     if can_move {
-        conn.imap()?.uid_mv(uid_set(uids), target).await?;
-    } else {
-        // COPY + пометка дали бы «висящую» копию, а адресно удалить исходник нечем.
-        conn.imap()?.uid_copy(uid_set(uids), target).await?;
-        let _: Vec<Fetch> = conn.imap()?.uid_store(uid_set(uids), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
-        expunge_uids(conn, uids, true).await?;
+        conn.imap()?.uid_mv(ids, target).await?;
+        return Ok(Removed::Yes);
     }
-    Ok(())
+
+    conn.imap()?.uid_copy(&ids, target).await?;
+    let _: Vec<Fetch> = conn
+        .imap()?
+        .uid_store(&ids, "+FLAGS.SILENT (\\Deleted)")
+        .await?
+        .try_collect()
+        .await?;
+
+    expunge_uids(conn, uids).await
+}
+
+/// Перемещает письма в другую папку (UID MOVE, без него — COPY + удаление).
+pub async fn move_messages(
+    conn: &mut Connection,
+    folder: &str,
+    uids: &[u32],
+    target: &str,
+) -> Result<()> {
+    move_messages_with_outcome(conn, folder, uids, target)
+        .await
+        .map(|_| ())
 }
 
 /// Удаление: в «Корзину» (`trash`), а из самой корзины (или если её нет) — насовсем.
-/// Возвращает `true`, если письма удалены безвозвратно.
-pub async fn delete_messages(conn: &mut Connection, folder: &str, uids: &[u32], trash: Option<&str>) -> Result<bool> {
-    if let Some(e) = conn.ews() {
-        return e.delete_messages(folder, uids, trash).await;
-    }
+/// Возвращает безопасный исход: что именно удалось сделать на сервере.
+pub async fn delete_messages(
+    conn: &mut Connection,
+    folder: &str,
+    uids: &[u32],
+    trash: Option<&str>,
+) -> Result<DeleteOutcome> {
+    use DeleteOutcome::*;
+
     if uids.is_empty() {
-        return Ok(false);
+        return Ok(Noop);
     }
-    match trash {
-        Some(t) if t != folder => {
-            move_messages(conn, folder, uids, t).await?;
-            Ok(false)
-        }
-        _ => {
-            conn.ensure_selected(folder).await?;
-            let _: Vec<Fetch> = conn.imap()?.uid_store(uid_set(uids), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
-            Ok(expunge_uids(conn, uids, true).await?.is_final())
-        }
+    if let Some(ews) = conn.ews() {
+        return Ok(if ews.delete_messages(folder, uids, trash).await? {
+            PermanentlyDeleted
+        } else {
+            MovedToTrash
+        });
     }
+
+    if let Some(target) = trash.filter(|target| *target != folder) {
+        return Ok(match move_messages_with_outcome(conn, folder, uids, target).await? {
+            Removed::Yes => MovedToTrash,
+            Removed::Deferred => CopiedToTrashSourceMarked,
+        });
+    }
+
+    conn.ensure_selected(folder).await?;
+    let _: Vec<Fetch> = conn
+        .imap()?
+        .uid_store(uid_set(uids), "+FLAGS.SILENT (\\Deleted)")
+        .await?
+        .try_collect()
+        .await?;
+
+    Ok(match expunge_uids(conn, uids).await? {
+        Removed::Yes => PermanentlyDeleted,
+        Removed::Deferred => MarkedForDeletion,
+    })
 }
 
 // ---------------------------------------------------------------- диагностика
@@ -651,7 +701,7 @@ pub async fn delete_messages(conn: &mut Connection, folder: &str, uids: &[u32], 
 
 #[cfg(test)]
 mod removal_tests {
-    use super::{addressable_expunge, expunge_plan, Removed};
+    use super::{addressable_expunge, expunge_plan, DeleteOutcome, Removed};
 
     #[test]
     fn imap4rev2_is_addressable() {
@@ -661,22 +711,24 @@ mod removal_tests {
     }
 
     #[test]
-    fn background_cleanup_without_uidplus_is_deferred() {
-        assert_eq!(expunge_plan(false, false), Removed::Deferred, "фоновая очистка не делает обычный EXPUNGE");
+    fn without_uidplus_deletion_is_only_deferred() {
+        assert_eq!(expunge_plan(true), Removed::Yes);
+        assert_eq!(expunge_plan(false), Removed::Deferred);
+        assert!(Removed::Yes.is_final());
         assert!(!Removed::Deferred.is_final());
     }
 
     #[test]
-    fn user_delete_without_uidplus_falls_back_to_plain_expunge() {
-        assert_eq!(expunge_plan(false, true), Removed::Yes, "явное удаление работает и без UIDPLUS");
-        assert_eq!(expunge_plan(true, true), Removed::Yes);
-        assert!(Removed::Yes.is_final());
-        assert!(!Removed::Deferred.is_final());
+    fn delete_outcomes_are_camel_case() {
+        let json = |o: DeleteOutcome| serde_json::to_string(&o).unwrap();
+        assert_eq!(json(DeleteOutcome::MovedToTrash), "\"movedToTrash\"");
+        assert_eq!(json(DeleteOutcome::CopiedToTrashSourceMarked), "\"copiedToTrashSourceMarked\"");
+        assert_eq!(json(DeleteOutcome::MarkedForDeletion), "\"markedForDeletion\"");
+        assert_eq!(json(DeleteOutcome::Queued), "\"queued\"");
     }
+
     #[test]
     fn ews_scheduler_is_wired() {
-        // Регрессия: раньше в changelog было заявлено про EWS, а scheduled()
-        // для Exchange по-прежнему возвращал пустой список.
         let src = include_str!("sending.rs");
         assert!(src.contains("return ews_scheduled(conn).await;"), "scheduled() для EWS должен читать черновики");
         assert!(src.contains("async fn ews_scheduled("), "нет реализации списка для EWS");

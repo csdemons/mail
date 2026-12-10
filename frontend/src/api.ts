@@ -1,4 +1,5 @@
 import { invoke as rawInvoke } from '@tauri-apps/api/core'
+import type { DeleteOutcome } from './mailDelete'
 import type { BusySlot, NcProfile, CalendarFile, CalendarImport, ConnectionStatus, Counterparty, CounterpartyTimeline, DeckActivity, Dossier, RuleSet,
   Account, Category, MailTemplate, DesktopPrefs, OfflineStatus, Scheduled, SendTicket, TotpSetup, TotpStatus, Contact, NcFile, NcShare, UploadedLink, DeckAttachment, DeckBoardDetails, DeckComment, ContactInput, ContactsResult, DeckBoard, DeckStack, EventInput, EventsResult, Folder, NcStatus,
   SieveFilter, TalkChunk, TalkFeatures, NcCalendar, TalkEvent, TalkReminderItem, NcAbsence, NcTask, TalkBan, TalkScheduled, TalkThread, TalkThreadTarget, TalkMention, NcUser, TalkRoom, TalkParticipant, TalkSearchHit, TalkPoll, TalkMessage, LinkPreview, LoginResult, MessageDetail, MessagePage,
@@ -330,7 +331,7 @@ export const api = {
   closeWindow: () => invoke<void>('close_window'),
   moveMessages: (folder: string, uids: number[], target: string) => invoke<void>('move_messages', { folder, uids, target }),
   /** true — письма удалены безвозвратно (корзины нет или удаляли из неё). */
-  deleteMessages: (folder: string, uids: number[], trash: string | null) => invoke<boolean>('delete_messages', { folder, uids, trash }),
+  deleteMessages: (folder: string, uids: number[], trash: string | null) => invoke<DeleteOutcome>('delete_messages', { folder, uids, trash }),
   mailFiltersGet: () => invoke<{ filters: SieveFilter[] }>('mail_filters_get'),
   mailFiltersSave: (filters: SieveFilter[]) => invoke<void>('mail_filters_save', { filters }),
   rulesGet: () => invoke<RuleSet>('rules_get'),

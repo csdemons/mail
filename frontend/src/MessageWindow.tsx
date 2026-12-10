@@ -14,6 +14,7 @@ import MdnBar from './MdnBar'
 import { useOutbox } from './sending'
 import { trashFor } from './FolderPicker'
 import { buildDraft, ensureArchive, forwardDraft, initials, senderLabel, withSignature } from './mailActions'
+import { deleteNotice } from './mailDelete'
 import type { Contact, Draft, Folder, MessageDetail, Settings, SignatureSet } from './types'
 import { signatureById } from './drafting'
 import { SkeletonReader } from './Skeleton'
@@ -131,8 +132,8 @@ export default function MessageWindow({ folder, uid }: { folder: string; uid: nu
     const toTrash = !permanent && trash && trash.id !== folder ? trash.id : null
     if (!toTrash && !permanent) return setConfirmDelete(true)
     try {
-      const gone = await api.deleteMessages(folder, [uid], toTrash)
-      await done(gone ? 'Письмо удалено безвозвратно.' : 'Письмо перемещено в корзину.')
+      const outcome = await api.deleteMessages(folder, [uid], toTrash)
+      await done(deleteNotice[outcome])
     } catch (e) {
       setNotice(`Не удалось удалить: ${errorText(e)}`)
     }
