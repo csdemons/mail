@@ -12,6 +12,13 @@
 
 Отчёт можно скопировать и отправить администратору или разработчику.
 
+## Установка на Windows и терминальный сервер
+
+- **«Не удалось установить WebView2», код `-2147219455` (`0x80040801`)** — установщик не смог скачать WebView2: нет интернета, закрыт доступ к `msedge.api.cdp.microsoft.com`/`*.microsoft.com` или политика EdgeUpdate запрещает установку. Возьмите в релизе файл с суффиксом `-offline` (`…-offline.msi` или `…-setup-offline.exe`): в нём WebView2 уже встроен и интернет при установке не нужен.
+- Если offline-файла нет, установите **Microsoft Edge WebView2 Runtime (Evergreen Standalone Installer)** вручную на компьютер, а затем запустите обычный установщик программы: при найденном runtime шаг скачивания пропускается.
+- На терминальном сервере устанавливайте от имени администратора **для всех пользователей** (не «только для меня»). Если установку блокирует политика, администратору нужно разрешить её: в `HKLM\SOFTWARE\Policies\Microsoft\EdgeUpdate` значение `Install` = `1` (или удалить блокирующую политику) — см. [политики Edge Update](https://learn.microsoft.com/deployedge/microsoft-edge-update-policies#install-webview).
+- Ошибка сохраняется после установки runtime — проверьте, что установлена **x64**-версия Evergreen Runtime и что терминальный сервер видит её в `HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`.
+
 ## Exchange
 
 | Что видно | Причина и что делать |

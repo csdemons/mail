@@ -127,6 +127,24 @@ jobs:
             echo "tauri build — попытка $i не удалась, повтор через $((i * 60)) с"; sleep $((i * 60))
           done
           exit 1
+      # Терминальные серверы без интернета: обычный установщик лишь скачивает
+      # WebView2 и падает с 0x80040801. Собираем отдельный вариант, в который
+      # встроен offline-установщик WebView2 (≈127 МБ больше).
+      - name: "Windows: offline-установщики WebView2 (терминальные серверы)"
+        if: matrix.name == 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          b=src-tauri/target/release/bundle
+          mkdir -p "$b/online"
+          cp "$b/msi"/*.msi "$b/online/"
+          cp "$b/nsis"/*.exe "$b/online/"
+          npx tauri build --bundles msi,nsis --config src-tauri/tauri.offline.conf.json
+          for f in "$b/msi"/*.msi; do mv "$f" "${f%.msi}-offline.msi"; done
+          for f in "$b/nsis"/*.exe; do mv "$f" "${f%.exe}-offline.exe"; done
+          cp "$b/online"/*.msi "$b/msi/"
+          cp "$b/online"/*.exe "$b/nsis/"
+          ls -lh "$b/msi" "$b/nsis"
       - name: "DEB/RPM: миграция с пакета rrcki-mail"
         if: runner.os == 'Linux'
         shell: bash
