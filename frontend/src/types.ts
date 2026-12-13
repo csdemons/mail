@@ -287,6 +287,7 @@ export interface ContactInput {
 }
 
 export interface NcStatus {
+  chatId: string
   url: string
   connected: boolean
   login: string

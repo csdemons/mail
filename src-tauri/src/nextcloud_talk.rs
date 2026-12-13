@@ -120,6 +120,7 @@ pub struct TalkScheduled {
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TalkFeatures {
+    pub references: bool,
     pub threads: bool,
     pub scheduled: bool,
     pub archive: bool,
@@ -245,6 +246,7 @@ impl Nc {
         let list: Vec<String> = d.pointer("/capabilities/spreed/features").and_then(Value::as_array).map(|a| a.iter().map(text).collect()).unwrap_or_default();
         let has = |f: &str| list.iter().any(|x| x == f);
         Ok(TalkFeatures {
+            references: has("chat-reference-id"),
             threads: has("threads"),
             scheduled: has("scheduled-messages"),
             archive: has("archived-conversations-v2"),

@@ -41,6 +41,7 @@ pub struct TalkParticipant {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TalkMessage {
+    pub reference_id: String,
     pub id: i64,
     pub author: String,
     pub author_id: String,
@@ -248,6 +249,7 @@ pub fn parse_message(v: &Value, me: &str) -> TalkMessage {
     let system = !deleted && (v["messageType"].as_str() == Some("system") || !v["systemMessage"].as_str().unwrap_or_default().is_empty());
     let own = actor_id.eq_ignore_ascii_case(me) && v["actorType"].as_str() == Some("users");
     TalkMessage {
+        reference_id: text(&v["referenceId"]),
         id: int(&v["id"]),
         author: text(&v["actorDisplayName"]),
         own,
@@ -377,6 +379,18 @@ impl Nc {
         thread.apply(&mut body, reply_to.is_some());
         self.ocs(Method::POST, &format!("{TALK_CHAT}{}", seg(token)), &[], Some(body), "Отправка сообщения").await?;
         Ok(())
+    }
+
+    /// Успех подтверждает серверный ID. При потере ответа ищем собственный
+    /// referenceId в ленте, никогда не повторяем POST автоматически.
+    pub(crate) async fn post_outgoing(&self, item: &crate::store::chat_store::Outgoing, references: bool) -> Result<i64> {
+        let mut body = json!({ "message": item.text.trim() });
+        if item.silent { body["silent"] = json!(true); }
+        if let Some(id) = item.reply_to { body["replyTo"] = json!(id); }
+        if references { body["referenceId"] = json!(item.id); }
+        let (_, _, data) = self.ocs(Method::POST, &format!("{TALK_CHAT}{}", seg(&item.token)), &[], Some(body), "Отправка сообщения").await?;
+        let id = int(&data["id"]);
+        if id > 0 { Ok(id) } else { Err(AppError::Other("Нет подтверждения Talk".into())) }
     }
 
     /// Отметить беседу избранной (или снять отметку) — то же, что звёздочка в Talk.

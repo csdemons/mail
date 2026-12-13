@@ -196,6 +196,8 @@ export const api = {
   deckArchive: (boardId: number, stackId: number, cardId: number, archive: boolean) => invoke<void>('deck_archive', { boardId, stackId, cardId, archive }),
   deckActivity: (cardId: number) => invoke<DeckActivity[]>('deck_activity', { cardId }),
 
+  talkLocal: <T>(scope: MailScope, chatId: string, action: import('./chatDelivery').LocalAction) =>
+    rawInvoke<T>('talk_local', { scope, chatId, action }),
   talkRooms: () => invoke<TalkRoom[]>('talk_rooms'),
   talkHistory: (token: string, before: number | null = null) => invoke<TalkChunk>('talk_history', { token, before }),
   talkPoll: (token: string, lastKnown: number, markRead = true) => invoke<TalkChunk>('talk_poll', { token, lastKnown, markRead }),

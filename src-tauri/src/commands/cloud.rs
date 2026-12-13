@@ -102,6 +102,7 @@ pub async fn nc_avatar(state: State<'_, AppState>, kind: String, id: String) -> 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NcStatus {
+    pub(crate) chat_id: String,
     pub(crate) url: String,
     pub(crate) connected: bool,
     pub(crate) login: String,

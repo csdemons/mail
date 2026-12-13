@@ -10,6 +10,8 @@
 
 #[path = "queue_file.rs"]
 mod queue_file;
+#[path = "chat_store.rs"]
+pub(crate) mod chat_store;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -226,7 +228,7 @@ fn sweep_orphans(parent: &Path) {
         let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|d| d.as_secs() > 7 * 86_400);
         if name.contains(".nokey-") && old {
             // Отложенный старой версией профиль может содержать единственную копию исходящих.
-            if [crate::offline::BLOB, "queue.pending", "queue.tmp"].iter()
+            if chat_store::has_state(&e.path()).unwrap_or(true) || [crate::offline::BLOB, "queue.pending", "queue.tmp"].iter()
                 .any(|file| e.path().join(file).try_exists().unwrap_or(true)) {
                 continue;
             }
@@ -245,7 +247,7 @@ impl Store {
         let key = match load_key(account)? {
             Key::Found(k) => k,
             Key::Missing => {
-                if dir.join(crate::offline::BLOB).try_exists()? || dir.join("queue.pending").try_exists()?
+                if chat_store::has_state(&dir)? || dir.join(crate::offline::BLOB).try_exists()? || dir.join("queue.pending").try_exists()?
                     || dir.join("queue.tmp").try_exists()? {
                     return Err(AppError::Other("Нет ключа для очереди. Восстановите доступ к системному хранилищу. Файлы сохранены.".into()));
                 }
