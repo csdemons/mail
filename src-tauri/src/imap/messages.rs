@@ -167,7 +167,7 @@ pub async fn new_unseen(conn: &mut Connection, folder: &str, after_uid: u32, lim
     }
     let mut uids: Vec<u32> = conn
         .imap()?
-        .uid_search(format!("UNSEEN UID {}:*", after_uid.saturating_add(1)))
+        .uid_search(format!("UNDELETED UNSEEN UID {}:*", after_uid.saturating_add(1)))
         .await?
         .into_iter()
         .filter(|u| *u > after_uid)
@@ -187,7 +187,7 @@ pub async fn new_unseen(conn: &mut Connection, folder: &str, after_uid: u32, lim
     let parser = MessageParser::default();
     let mut items: Vec<MessageSummary> = fetches
         .iter()
-        .filter(|f| f.uid.is_some_and(|u| u > after_uid))
+        .filter(|f| transfer::visible(f) && f.uid.is_some_and(|u| u > after_uid))
         .map(|f| summary_from(folder, f, f.header().and_then(|h| parser.parse_headers(h)).as_ref()))
         .filter(|m| m.unread)
         .collect();
@@ -209,14 +209,13 @@ pub async fn list_messages(
         return e.list_messages(folder, before_uid, limit).await;
     }
     let mailbox = conn.select(folder).await?;
-    let total = mailbox.exists;
     let limit = limit.clamp(1, 200) as usize;
-
-    if total == 0 {
-        return Ok(MessagePage { items: Vec::new(), total, has_more: false });
+    if mailbox.exists == 0 {
+        return Ok(MessagePage { items: Vec::new(), total: 0, has_more: false });
     }
-
-    let mut uids: Vec<u32> = conn.imap()?.uid_search("ALL").await?.into_iter().collect();
+    let mut uids: Vec<u32> = conn.imap()?.uid_search("UNDELETED").await?.into_iter().collect();
+    // total относится ко всей видимой папке, а не только к остаткам после курсора.
+    let total = uids.len() as u32;
     uids.sort_unstable_by(|a, b| b.cmp(a));
     if let Some(before) = before_uid {
         uids.retain(|uid| *uid < before);
@@ -241,7 +240,7 @@ pub async fn list_messages(
     let parser = MessageParser::default();
     let mut items: Vec<MessageSummary> = fetches
         .iter()
-        .filter(|f| f.uid.is_some())
+        .filter(|f| f.uid.is_some() && transfer::visible(f))
         .map(|f| {
             let parsed = f.header().and_then(|h| parser.parse_headers(h));
             summary_from(folder, f, parsed.as_ref())
@@ -268,7 +267,7 @@ pub async fn folder_flags(conn: &mut Connection, folder: &str) -> Result<(u32, V
         return Ok((validity, Vec::new()));
     }
     let fetches: Vec<Fetch> = conn.imap()?.uid_fetch("1:*", "(UID FLAGS)").await?.try_collect().await?;
-    Ok((validity, fetches.iter().filter_map(|f| f.uid.map(|u| (u, flag_state(f)))).collect()))
+    Ok((validity, fetches.iter().filter(|f| transfer::visible(f)).filter_map(|f| f.uid.map(|u| (u, flag_state(f)))).collect()))
 }
 
 /// Заголовки писем для индекса (папка уже открыта `folder_flags`).
@@ -288,7 +287,7 @@ pub async fn index_summaries(conn: &mut Connection, folder: &str, uids: &[u32]) 
     let parser = MessageParser::default();
     Ok(fetches
         .iter()
-        .filter(|f| f.uid.is_some())
+        .filter(|f| f.uid.is_some() && transfer::visible(f))
         .map(|f| {
             let parsed = f.header().and_then(|h| parser.parse_headers(h));
             summary_from(folder, f, parsed.as_ref())
@@ -308,24 +307,27 @@ pub async fn raw_bodies(conn: &mut Connection, uids: &[u32], max_each: u32) -> R
     if uids.is_empty() {
         return Ok(Vec::new());
     }
-    let query = format!("(UID BODY.PEEK[]<0.{}>)", u64::from(max_each) + 1);
+    let query = format!("(UID FLAGS BODY.PEEK[]<0.{}>)", u64::from(max_each) + 1);
     let fetches: Vec<Fetch> = conn.imap()?.uid_fetch(uid_set(uids), query).await?.try_collect().await?;
     Ok(fetches
         .iter()
         .filter_map(|f| {
+            if !transfer::visible(f) { return None; }
             let (uid, body) = (f.uid?, f.body()?);
             (body.len() <= max_each as usize).then(|| (uid, body.to_vec()))
         })
         .collect())
 }
 
-/// Непрочитанные во «Входящих» (для других учётных записей — без SELECT).
+/// Непрочитанные без помеченных к удалению. EXAMINE не открывает папку на запись.
 pub async fn inbox_unseen(conn: &mut Connection) -> Result<u32> {
     if let Some(e) = conn.ews() {
         return e.unread("INBOX").await;
     }
-    let mb = conn.imap()?.status("INBOX", "(MESSAGES UNSEEN)").await?;
-    Ok(mb.unseen.unwrap_or(0).min(mb.exists))
+    conn.selected = None;
+    let mb = conn.imap()?.examine("INBOX").await?;
+    if mb.exists == 0 { return Ok(0); }
+    Ok(conn.imap()?.uid_search("UNDELETED UNSEEN").await?.len() as u32)
 }
 
 // ---------------------------------------------------------------- импорт и резервная копия
@@ -410,7 +412,7 @@ pub async fn search_server(conn: &mut Connection, folder: &str, query: &crate::s
     }
     let Some(criteria) = query.imap_criteria() else { return Ok(Vec::new()) };
     conn.ensure_selected(folder).await?;
-    let cmd = if query.needs_utf8() { format!("CHARSET UTF-8 {criteria}") } else { criteria };
+    let cmd = transfer::visible_query(&criteria, query.needs_utf8());
     let mut uids: Vec<u32> = conn.imap()?.uid_search(cmd).await?.into_iter().collect();
     uids.sort_unstable_by(|a, b| b.cmp(a));
     Ok(uids)
@@ -498,7 +500,7 @@ pub async fn uids_from(conn: &mut Connection, folder: &str, from: u32) -> Result
         return e.uids_from(folder, from).await;
     }
     conn.ensure_selected(folder).await?;
-    let mut uids: Vec<u32> = conn.imap()?.uid_search(format!("UID {from}:*")).await?.into_iter().filter(|u| *u >= from).collect();
+    let mut uids: Vec<u32> = conn.imap()?.uid_search(format!("UNDELETED UID {from}:*")).await?.into_iter().filter(|u| *u >= from).collect();
     uids.sort_unstable();
     Ok(uids)
 }

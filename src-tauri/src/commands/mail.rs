@@ -34,7 +34,7 @@ pub async fn mail_by_msgid(state: State<'_, AppState>, msg_id: String) -> Result
 /// СЃРѕРµРґРёРЅРµРЅРёРµРј, С‡С‚РѕР±С‹ РЅРµ Р·Р°РґРµСЂР¶РёРІР°С‚СЊ РѕСЃС‚Р°Р»СЊРЅСѓСЋ СЂР°Р±РѕС‚Сѓ.
 pub(crate) async fn server_search(creds: &Credentials, q: &crate::search::Query) -> Result<Vec<imap::MessageSummary>> {
     let mut conn = tokio::time::timeout(Duration::from_secs(20), imap::connect(creds)).await.map_err(|_| AppError::Timeout)??;
-    let folders = imap::list_folders(&mut conn).await?;
+    let folders = imap::folder_tree(&mut conn).await?;
     let mut out = Vec::new();
     for f in folders.iter().filter(|f| f.selectable && !imap::is_shared(f) && q.folder_ok(&f.path)) {
         let found = tokio::time::timeout(Duration::from_secs(60), async {
@@ -483,7 +483,7 @@ pub async fn set_flag(
     value: bool,
 ) -> Result<()> {
     let ctx = state.ctx().await?;
-    let queued = queue_first(&ctx).await || match with_ctx!(ctx, c => imap::set_flag(c, &folder, uid, flag, value)) {
+    let queued = queue_first(&ctx).await? || match with_ctx!(ctx, c => imap::set_flag(c, &folder, uid, flag, value)) {
         Ok(()) => false,
         Err(e) if queue_on(&ctx, &e).await => true,
         Err(e) => return Err(e),
@@ -573,7 +573,7 @@ pub async fn create_folder(state: State<'_, AppState>, scope: MailScope, name: S
 #[tauri::command]
 pub async fn move_messages(state: State<'_, AppState>, scope: MailScope, folder: String, uids: Vec<u32>, target: String) -> Result<()> {
     let ctx = state.mail_ctx(&scope).await?;
-    let queued = queue_first(&ctx).await || match with_ctx!(ctx, c => imap::move_messages(c, &folder, &uids, &target)) {
+    let queued = queue_first(&ctx).await? || match with_ctx!(ctx, c => imap::move_messages(c, &folder, &uids, &target)) {
         Ok(()) => false,
         Err(e) if queue_on(&ctx, &e).await => true,
         Err(e) => return Err(e),
@@ -612,7 +612,7 @@ pub async fn delete_messages(
     if uids.is_empty() {
         return Ok(imap::DeleteOutcome::Noop);
     }
-    let direct: Option<imap::DeleteOutcome> = if queue_first(&ctx).await {
+    let direct: Option<imap::DeleteOutcome> = if queue_first(&ctx).await? {
         None
     } else {
         match with_ctx!(ctx, c => imap::delete_messages(c, &folder, &uids, trash.as_deref())) {

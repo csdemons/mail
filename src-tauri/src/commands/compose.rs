@@ -451,7 +451,10 @@ pub(crate) async fn deliver(ctx: &AccountCtx, raw: &[u8], built: Option<&lettre:
 pub(crate) async fn send_as(ctx: &AccountCtx, raw: &[u8]) -> Result<()> {
     if ctx.creds.ews.is_some() {
         if !ctx.is_closed() {
-            return with_ctx!(once ctx, c => imap::send_via_server(c, raw));
+            return match with_ctx!(single ctx, c => imap::send_via_server(c, raw)) {
+                Err(e @ (AppError::Timeout | AppError::ConnectionLost)) => Err(AppError::DeliveryUnknown(e.to_string())),
+                result => result,
+            };
         }
         let mut c = imap::connect(&ctx.creds).await?;
         let r = imap::send_via_server(&mut c, raw).await;
@@ -654,10 +657,13 @@ pub async fn send_message(
     // Отложенная отправка: письмо ждёт в «Черновиках» (видно и в веб-почте) и
     // уходит в срок, пока программа запущена, — или при следующем запуске.
     if let Some(at) = send_at {
-        let queued = if queue_first(&ctx).await && local(&ctx).await.is_some() {
+        let queued = if queue_first(&ctx).await? && local(&ctx).await.is_some() {
             true
         } else {
-            match with_ctx!(once ctx, c => imap::append_draft(c, &raw)) {
+            match with_ctx!(single ctx, c => imap::append_draft(c, &raw)) {
+                Err(AppError::Timeout | AppError::ConnectionLost) => {
+                    return Err(AppError::Other("Запись не подтверждена. Проверьте черновики перед повтором.".into()));
+                }
                 Ok(_) => false,
                 Err(e) if queue_on(&ctx, &e).await => true,
                 Err(e) => return Err(e),
@@ -907,7 +913,7 @@ pub(crate) async fn run_scheduler(app: AppHandle, ctx: Arc<AccountCtx>) {
         if !ctx.online() && !try_reconnect(&ctx).await {
             continue;
         }
-        if queue_busy(&ctx).await {
+        if matches!(queue_busy(&ctx).await, Ok(true)) {
             replay(ctx.clone()).await;
         }
         if let Err(e) = process_rules(&app, &ctx, &mut tracker).await {

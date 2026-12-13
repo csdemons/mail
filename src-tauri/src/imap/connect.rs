@@ -36,6 +36,7 @@ pub(crate) enum Backend {
 }
 
 pub struct Connection {
+    pub(crate) move_phase: super::transfer::MovePhase,
     pub(crate) backend: Backend,
     pub(crate) selected: Option<String>,
     pub(crate) creds: Credentials,
@@ -51,7 +52,7 @@ pub async fn connect(creds: &Credentials) -> Result<Connection> {
     if let Some(url) = &creds.ews {
         let key = format!("{}@{}", creds.username.to_lowercase(), creds.host.to_lowercase());
         let ews = crate::ews::connect(url, &creds.username, &creds.password, &key).await?;
-        return Ok(Connection { backend: Backend::Ews(Box::new(ews)), selected: None, creds: creds.clone(), raw_cache: None });
+        return Ok(Connection { move_phase: Default::default(), backend: Backend::Ews(Box::new(ews)), selected: None, creds: creds.clone(), raw_cache: None });
     }
     let tcp = tokio::time::timeout(
         CONNECT_TIMEOUT,
@@ -90,6 +91,7 @@ pub async fn connect(creds: &Credentials) -> Result<Connection> {
     })?;
 
     Ok(Connection {
+        move_phase: Default::default(),
         backend: Backend::Imap(Box::new(session)),
         selected: None,
         creds: creds.clone(),
@@ -129,7 +131,7 @@ impl Connection {
             return Ok(vec!["EWS".into()]);
         }
         let caps = self.imap()?.capabilities().await?;
-        let mut list: Vec<String> = caps.iter().map(|c| format!("{c:?}")).collect();
+        let mut list: Vec<String> = caps.iter().map(super::transfer::capability_name).collect();
         list.sort();
         Ok(list)
     }
@@ -210,7 +212,7 @@ pub async fn reconnect_now(conn: &mut Connection) -> Result<()> {
     conn.reconnect().await
 }
 
-pub(crate) async fn has_capability(conn: &mut Connection, name: &str) -> bool {
-    conn.capabilities().await.map(|c| c.iter().any(|x| x.eq_ignore_ascii_case(name))).unwrap_or(false)
+pub(super) fn has_capability(caps: &[String], name: &str) -> bool {
+    caps.iter().any(|x| x.eq_ignore_ascii_case(name))
 }
 

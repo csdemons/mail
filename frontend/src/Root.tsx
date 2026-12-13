@@ -64,10 +64,12 @@ function MainRoot() {
   async function logout(resetTotp = false) {
     // Несделанное без сети пропадёт вместе с письмами на компьютере — спросить.
     const q = await api.offlineQueue().catch(() => null)
-    if (q && q.items.length > 0) {
-      const mails = q.items.filter((i) => i.send).length
-      const what = mails > 0 ? `${q.items.length} действий в очереди без сети, из них писем к отправке: ${mails}` : `${q.items.length} действий в очереди без сети`
-      if (!window.confirm(`Есть ${what}. При выходе они будут потеряны. Выйти?`)) return
+    if (!q || q.queueError) {
+      if (!window.confirm('Не удалось проверить очередь. При выходе локальные письма и очередь будут удалены. Всё равно выйти?')) return
+    } else if (q.items.length > 0 || q.conflicts.some((c) => c.canRetry)) {
+      const mails = q.items.filter((i) => i.send).length + q.conflicts.filter((c) => c.canRetry).length
+      const what = mails > 0 ? 'В очереди или конфликтах есть сохранённые письма.' : 'Есть незавершённые действия.'
+      if (!window.confirm(`${what} При выходе они будут потеряны. Выйти?`)) return
     }
     if (state.kind === 'ready' || state.kind === 'locked') forgetView(`${state.account.username}@${state.account.host}`.toLowerCase())
     await api.logout(resetTotp).catch(() => undefined)

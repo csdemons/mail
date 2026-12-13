@@ -1959,6 +1959,13 @@ try:
     M = imap(); M.append('Trash', '(\\Deleted)', imaplib.Time2Internaldate(time.time()), msg.as_bytes()); M.logout()
     [f for f in d.find_elements(By.CSS_SELECTOR, 'button.folder-item') if 'Корзина' in f.get_attribute('textContent')][0].click()
     W(d, 20).until(lambda d: row('E2E удалить C'))
+    page = inv('list_messages', {'folder': 'Trash', 'beforeUid': None, 'limit': 200})['ok']
+    assert 'E2E other client deleted' not in {m['subject'] for m in page['items']}
+    assert not row('E2E other client deleted')
+    M = imap(); M.select('Trash', readonly=True)
+    status, visible_ids = M.uid('SEARCH', None, 'UNDELETED')
+    M.logout()
+    assert status == 'OK' and page['total'] == len(visible_ids[0].split()), page['total']
     row('E2E удалить C')[0].click()
     W(d, 10).until(lambda d: 'E2E удалить C' in d.find_element(By.CSS_SELECTOR, '.reader-title-row').get_attribute('textContent'))
     d.find_element(By.TAG_NAME, 'body').send_keys(Keys.DELETE)
@@ -1968,7 +1975,7 @@ try:
     W(d, 10).until(lambda d: 'E2E удалить C' not in subjects('Trash'))
     assert 'E2E other client deleted' in subjects('Trash'), 'EXPUNGE must not remove messages deleted by another client'
     assert '\\Deleted' in flags_of('Trash', 'E2E other client deleted')
-    ok('Del in Trash: confirmation, permanently expunged; other client\'s \\Deleted message kept (no UIDPLUS)')
+    ok('Del in Trash: confirmation, permanently expunged; other client\'s \\Deleted message hidden but kept on server')
 
     # Ответить всем, «Важное», архив, отдельное окно письма.
     M = imap()

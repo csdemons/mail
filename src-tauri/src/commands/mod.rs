@@ -145,8 +145,8 @@ pub struct AccountCtx {
     online: std::sync::atomic::AtomicBool,
     /// С какого момента нет связи и почему.
     offline_info: std::sync::Mutex<Option<(String, String)>>,
-    /// Очередь действий без сети (из хранилища — при первом обращении).
-    queue: Mutex<Option<crate::offline::Queue>>,
+    /// Сериализация доступа к очереди и последняя ошибка записи.
+    queue_error: Mutex<Option<String>>,
     /// Очередь выполняется на сервере (одна попытка за раз).
     replaying: Mutex<()>,
     replay_active: std::sync::atomic::AtomicBool,
@@ -176,7 +176,7 @@ impl AccountCtx {
             closed: std::sync::atomic::AtomicBool::new(false),
             online: std::sync::atomic::AtomicBool::new(true),
             offline_info: std::sync::Mutex::new(None),
-            queue: Mutex::new(None),
+            queue_error: Mutex::new(None),
             replaying: Mutex::new(()),
             replay_active: std::sync::atomic::AtomicBool::new(false),
         }
@@ -346,12 +346,16 @@ macro_rules! with_conn {
 /// То же на соединении заданного контекста учётной записи.
 macro_rules! with_ctx {
     ($ctx:expr, $c:ident => $body:expr) => {
-        with_ctx!(@run $ctx, $c, $body, false)
+        with_ctx!(@run $ctx, $c, $body, false, false)
     };
     (once $ctx:expr, $c:ident => $body:expr) => {
-        with_ctx!(@run $ctx, $c, $body, true)
+        with_ctx!(@run $ctx, $c, $body, true, false)
     };
-    (@run $ctx:expr, $c:ident, $body:expr, $no_timeout_retry:expr) => {{
+    // Для операций очереди потеря соединения тоже может означать потерю ответа.
+    (single $ctx:expr, $c:ident => $body:expr) => {
+        with_ctx!(@run $ctx, $c, $body, true, true)
+    };
+    (@run $ctx:expr, $c:ident, $body:expr, $no_timeout_retry:expr, $single:expr) => {{
         let mut guard = $ctx.conn.lock().await;
         let mut attempt = 0;
         loop {
@@ -375,10 +379,16 @@ macro_rules! with_ctx {
                 Ok(r) => r,
                 Err(_) => Err(AppError::Timeout),
             };
+            let result = guard.as_mut().expect("connection present").move_phase.finish(result);
             match result {
+                Err(e @ AppError::MoveUncertain(_)) => {
+                    // После таймаута сокет может содержать запоздалый ответ.
+                    *guard = None;
+                    break Err(e);
+                }
                 Err(e) if e.is_connection() => {
                     *guard = None;
-                    if attempt == 0 && !($no_timeout_retry && matches!(e, AppError::Timeout)) {
+                    if attempt == 0 && !$single && !($no_timeout_retry && matches!(e, AppError::Timeout)) {
                         attempt += 1;
                         log::warn!("IMAP connection lost, reconnecting: {e}");
                         continue;
