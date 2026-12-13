@@ -24,7 +24,7 @@ export default function Root() {
   const compose = window.__RRCKI_COMPOSE
   return (
     <>
-      {msg ? <MessageWindow folder={msg.folder} uid={msg.uid} />
+      {msg ? <MessageWindow {...msg} />
         : compose ? <ComposeWindow payload={compose} />
         : <MainRoot />}
       <ContextMenuHost />
@@ -126,11 +126,13 @@ function MainRoot() {
     )
   }
 
+  if (!state.account.scope) return <p role="alert">Сеанс не открыт. Перезапустите приложение.</p>
   return (
     <>
     <UpdateNotice />
     <App
-      key={`${state.account.username}@${state.account.host}`}
+      key={state.account.scope.session}
+      scope={state.account.scope}
       account={state.account}
       initialNotice={state.warning}
       initialOpen={state.open}

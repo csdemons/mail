@@ -214,8 +214,9 @@ pub async fn close_window(window: tauri::Window) -> Result<()> {
 
 /// Открывает письмо в отдельном окне (удобно читать длинные письма).
 #[tauri::command]
-pub async fn open_message_window(app: AppHandle, folder: String, uid: u32, title: String) -> Result<()> {
-    let params = serde_json::json!({ "folder": folder, "uid": uid });
+pub async fn open_message_window(app: AppHandle, state: State<'_, AppState>, scope: MailScope, folder: String, uid: u32, title: String) -> Result<()> {
+    state.mail_ctx(&scope).await?;
+    let params = serde_json::json!({ "folder": folder, "uid": uid, "scope": scope });
     // Одно окно на письмо: повторный вызов поднимает уже открытое.
     let label = format!("msg-{:x}", folder.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)) ^ u64::from(uid));
     let title: String = title.chars().take(120).collect();

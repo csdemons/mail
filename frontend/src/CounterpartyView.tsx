@@ -8,6 +8,7 @@ import type { Found } from './GlobalSearch'
 import Splitter from './Splitter'
 
 interface Props {
+  scope: import('./mailDelete').MailScope
   /** Организация, которую открыть (например, из меню адреса в письме). */
   domain: string | null
   onDomain: (domain: string | null) => void
@@ -102,7 +103,7 @@ function mergeNc(list: NcSearch[]): NcSearch {
   return out
 }
 
-export default function CounterpartyView({ domain, onDomain, onCompose, onNotice, onOpen, ncConnected = false, onTask }: Props) {
+export default function CounterpartyView({ scope, domain, onDomain, onCompose, onNotice, onOpen, ncConnected = false, onTask }: Props) {
   const [list, setList] = useState<Counterparty[] | null>(null)
   const [listError, setListError] = useState('')
   const [filter, setFilter] = useState('')
@@ -233,7 +234,7 @@ export default function CounterpartyView({ domain, onDomain, onCompose, onNotice
 
   const openMessage = (m: { folder?: string; uid?: number; subject?: string }) => {
     if (m.folder == null || m.uid == null) return
-    api.openMessageWindow(m.folder, m.uid, m.subject || '(без темы)').catch((err) => onNotice(`Не удалось открыть письмо: ${errorText(err)}`))
+    api.openMessageWindow(scope, m.folder, m.uid, m.subject || '(без темы)').catch((err) => onNotice(`Не удалось открыть письмо: ${errorText(err)}`))
   }
 
   const overdue = (a: Agreement) => !a.done && !!a.due && a.due < today()

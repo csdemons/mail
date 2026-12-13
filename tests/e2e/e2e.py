@@ -246,6 +246,7 @@ try:
     W(d, 5).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.update-card') and not d.find_elements(By.CSS_SELECTOR, '.update-pill'))
     ok('update badge in the header: pop-over on click, «Позже» keeps the badge, closing removes it')
     d.find_element(By.CSS_SELECTOR, 'button[aria-label="Настройки"]').click()
+    W(d, 10).until(lambda d: next((b for b in d.find_elements(By.CSS_SELECTOR, '.settings-tabs [role=tab]') if b.text == 'О программе'), None)).click()
     about = W(d, 10).until(lambda d: d.find_element(By.CSS_SELECTOR, '.about-block'))
     W(d, 10).until(lambda d: f'Atom Workspace {ver}' in d.find_element(By.CSS_SELECTOR, '.about-block').get_attribute('textContent'))
     t = about.get_attribute('textContent')
@@ -2390,7 +2391,8 @@ try:
         flush()
         return ''.join(out)
     fid = mutf7('INBOX/Рассылки')
-    assert 'ok' in inv('create_folder', {'name': fid})
+    scope = next(a['scope'] for a in inv('accounts_list')['ok'] if a['active'])
+    assert 'ok' in inv('create_folder', {'scope': scope, 'name': fid})
     time.sleep(12)
     nm = EmailMessage(); nm['From'] = 'NOC <noc@inst.test>'; nm['To'] = 'test@corp.test'; nm['Subject'] = '[noc] плановые работы'; nm.set_content('x')
     M = imap(); M.append(f'"{fid}"', None, imaplib.Time2Internaldate(time.time()), nm.as_bytes()); M.logout()
@@ -3148,8 +3150,9 @@ try:
         flag.click()
         W(d, 5).until(lambda d: d.find_element(By.CSS_SELECTOR, '.reader-toolbar button[aria-label="Флажок"]').get_attribute('aria-pressed') == 'true')
         assert 'ok' in inv('set_flag', {'folder': 'INBOX', 'uid': u_conf, 'flag': 'seen', 'value': True})
-        r = inv('delete_messages', {'folder': 'INBOX', 'uids': [u_del], 'trash': 'Trash'})
-        assert r.get('ok') is False, r
+        scope = next(a['scope'] for a in inv('accounts_list')['ok'] if a['active'])
+        r = inv('delete_messages', {'scope': scope, 'folder': 'INBOX', 'uids': [u_del], 'trash': 'Trash', 'permanent': False})
+        assert r.get('ok') == 'queued', r
         # письмо без сети — в очередь исходящих
         compose('petrov@jinr.ru', 'E2E без сети письмо', 'Отправлено без сети')
         d.find_element(By.CSS_SELECTOR, '.compose-modal button[type=submit]').click()
@@ -3928,7 +3931,21 @@ try:
         return '%06d' % ((_struct.unpack('>I', h[o:o + 4])[0] & 0x7fffffff) % 1000000)
     setup = inv('totp_setup_begin')['ok']
     assert len(inv('totp_setup_confirm', {'code': code_now(setup['secret'])})['ok']) == 8
+    old_scope = next(a['scope'] for a in inv('accounts_list')['ok'] if a['active'])
     assert 'ok' in inv('account_switch', {'key': 'test@corp.test@localhost'})
+    # Защищённый B больше не активен. Проверяем команды, а не только helper.
+    b_key = old_scope['key']
+    unread_b = next(u for u in inv('accounts_unread')['ok'] if u['key'] == b_key)
+    assert unread_b['unread'] is None and 'TOTP' in unread_b['error'], unread_b
+    assert all(m['key'] != b_key for m in inv('accounts_poll')['ok'])
+    for cmd, args in [('search_others', {'query': 'isolation'}), ('unified_inbox', {'limit': 10})]:
+        page = inv(cmd, args)['ok']
+        assert all(m['account'] != b_key for m in page['items'])
+        assert any('TOTP' in e for e in page['errors']), cmd
+    # Пустая выборка гарантирует, что проверка старого сеанса не меняет почту.
+    stale = {'scope': old_scope, 'folder': 'INBOX', 'uids': []}
+    assert 'err' in inv('delete_messages', dict(stale, permanent=False, trash='Trash'))
+    assert 'err' in inv('move_messages', dict(stale, target='Trash'))
     assert inv('nc_status')['ok']['connected'], 'precondition: Nextcloud of A connected'
     # Окно документа A открыто — при переходе к B оно закрывается вместе с сеансом A.
     assert 'ok' in inv('nc_edit', {'path': '/Документы/План.docx', 'mime': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})

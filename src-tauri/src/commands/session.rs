@@ -5,6 +5,7 @@ use super::*;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
+    pub(crate) scope: Option<MailScope>,
     pub(crate) username: String,
     pub(crate) host: String,
     pub(crate) port: u16,
@@ -146,9 +147,9 @@ pub async fn login(
         // если это запрещено (раньше проверка была только в обычном входе).
         let remember = remember && crate::policy::load().ui().allow_remember_password;
         state.set_pending(creds, s.clone(), Some(remember)).await;
-        return Ok(LoginResult { account: Account { locked: true, ..account_of(&s) }, warning: None });
+        return Ok(LoginResult { account: Account { locked: true, ..account_of(&s, None) }, warning: None });
     }
-    start_session(&app, &state, creds, s.clone(), false).await?;
+    let (_, scope) = start_session(&app, &state, creds, s.clone(), false).await?;
 
     // Вход уже выполнен: ошибки сохранения настроек/пароля не отменяют его,
     // а показываются пользователю предупреждением.
@@ -170,7 +171,7 @@ pub async fn login(
     let warning = (!warnings.is_empty()).then(|| warnings.join(" "));
 
     Ok(LoginResult {
-        account: account_of(&s),
+        account: account_of(&s, Some(scope)),
         warning,
     })
 }
@@ -206,10 +207,10 @@ pub async fn auto_login(app: AppHandle, state: State<'_, AppState>) -> Result<Op
     if totp_gate(&account_key(&s.username, &s.host))? {
         // Сохранённый пароль используется только после кода из приложения.
         state.set_pending(creds, s.clone(), None).await;
-        return Ok(Some(Account { locked: true, ..account_of(&s) }));
+        return Ok(Some(Account { locked: true, ..account_of(&s, None) }));
     }
     match start_session(&app, &state, creds, s.clone(), true).await {
-        Ok(online) => Ok(Some(Account { offline: !online, ..account_of(&s) })),
+        Ok((online, scope)) => Ok(Some(Account { offline: !online, ..account_of(&s, Some(scope)) })),
         Err(AppError::AuthFailed) => {
             // Пароль сменили — сохранённый больше не годится.
             settings::forget_password(&s);
@@ -560,14 +561,20 @@ pub async fn totp_setup_begin(state: State<'_, AppState>) -> Result<TotpSetup> {
 /// Подтвердить настройку кодом из приложения; возвращает резервные коды (показываются один раз).
 #[tauri::command]
 pub async fn totp_setup_confirm(state: State<'_, AppState>, code: String) -> Result<Vec<String>> {
+    let _switch = state.switching.lock().await;
     state.totp_throttle.lock().await.check(totp::unix_now())?;
     let (account, secret) = state.totp_setup.lock().await.clone().ok_or_else(|| AppError::Other("Сначала начните настройку".into()))?;
+    if state.ctx().await?.key != account {
+        return Err(AppError::NotLoggedIn);
+    }
     let Some(step) = totp::verify(&secret, &code, totp::unix_now() / totp::STEP, None) else {
         state.totp_throttle.lock().await.fail(totp::unix_now());
         return Err(AppError::Other("Неверный код — проверьте время на телефоне и введите новый код".into()));
     };
     let (codes, hashes) = totp::new_recovery_codes()?;
     totp::store(&account, &totp::Stored { secret, recovery: hashes, last_step: Some(step), throttle: totp::Throttle::default() })?;
+    state.others.lock().await.remove(&account);
+    state.others_last.lock().await.remove(&account);
     state.totp_throttle.lock().await.ok();
     *state.totp_setup.lock().await = None;
     Ok(codes)
@@ -623,7 +630,7 @@ pub async fn totp_unlock(app: AppHandle, state: State<'_, AppState>, code: Strin
         AppError::Other("Вход отменён: сеанс изменился. Введите код заново.".into())
     })?;
     let mut warning = None;
-    let online = match start_session(&app, &state, p.creds.clone(), p.profile.clone(), true).await {
+    let (online, scope) = match start_session(&app, &state, p.creds.clone(), p.profile.clone(), true).await {
         Ok(online) => online,
         Err(e) => {
             if matches!(e, AppError::AuthFailed) && p.remember.is_none() {
@@ -650,19 +657,20 @@ pub async fn totp_unlock(app: AppHandle, state: State<'_, AppState>, code: Strin
         Some(false) => settings::forget_password(&p.profile),
         None => {}
     }
-    Ok(LoginResult { account: Account { offline: !online, ..account_of(&p.profile) }, warning })
+    Ok(LoginResult { account: Account { offline: !online, ..account_of(&p.profile, Some(scope)) }, warning })
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountEntry {
+    pub(crate) scope: Option<MailScope>,
     pub(crate) key: String,
     pub(crate) username: String,
     pub(crate) host: String,
     pub(crate) port: u16,
     pub(crate) display_name: String,
     pub(crate) active: bool,
-    /// Пароль известен (сохранён или введён в этой сессии) — можно переключиться.
+    /// Разрешено начать переключение. Защищённый профиль потребует кода.
     pub(crate) can_switch: bool,
     pub(crate) email: String,
     pub(crate) exchange: bool,
@@ -675,30 +683,31 @@ pub(crate) async fn active_key(state: &AppState) -> Option<String> {
     state.pending.lock().await.as_ref().map(|p| account_key(&p.creds.username, &p.creds.host))
 }
 
-/// Профиль с TOTP доступен в фоне, только если он уже активный (код введён).
-/// Иначе — отказ: сводные списки, счётчики, уведомления и поиск не должны
-/// обходить защиту кодом. Ошибки хранилища тоже означают отказ (fail-closed).
-fn background_allowed(active: bool, needs_totp: bool) -> bool {
-    active || !needs_totp
+// Этот путь обслуживает только НЕактивные профили. Для них проверка обязательна.
+fn authorize_other(probe: impl FnOnce() -> Result<bool>) -> Result<()> {
+    if probe()? {
+        return Err(AppError::Other("Для доступа выберите учётную запись и введите код TOTP".into()));
+    }
+    Ok(())
 }
 
 pub(crate) async fn check_background_access(state: &AppState, s: &Settings) -> Result<()> {
+    let source = state.ctx().await?;
     let key = settings::account_key(s);
-    let active = state.ctx_opt().await.is_some_and(|c| c.key == key);
-    if background_allowed(active, false) {
-        return Ok(());
+    if source.key == key {
+        return Err(AppError::Other("Активная учётная запись изменилась".into()));
     }
     let probe = key.clone();
-    let needs_totp = tokio::task::spawn_blocking(move || totp_gate(&probe))
+    let result = tokio::task::spawn_blocking(move || authorize_other(|| totp_gate(&probe)))
         .await
-        .map_err(|_| AppError::Other("Не удалось проверить защиту учётной записи".into()))??;
-    if background_allowed(active, needs_totp) {
-        Ok(())
-    } else {
-        Err(AppError::Other(
-            "Для доступа выберите учётную запись и введите код TOTP".into(),
-        ))
+        .map_err(|_| AppError::Other("Не удалось проверить защиту учётной записи".into()))?;
+    if result.is_err() {
+        state.others.lock().await.remove(&key);
+        state.others_last.lock().await.remove(&key);
     }
+    result?;
+    state.mail_ctx(&source.scope).await?;
+    Ok(())
 }
 
 pub(crate) async fn password_of(state: &AppState, s: &Settings) -> Option<String> {
@@ -739,12 +748,24 @@ pub(crate) fn creds_of(s: &Settings, password: String) -> Credentials {
 #[tauri::command]
 pub async fn accounts_list(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<AccountEntry>> {
     let active = active_key(&state).await;
+    let ctx = state.ctx_opt().await;
     let mut out = Vec::new();
     for s in settings::load_accounts(&app) {
         let key = settings::account_key(&s);
         let is_active = active.as_deref() == Some(key.as_str());
-        let can_switch = is_active || password_of(&state, &s).await.is_some();
-        out.push(AccountEntry { key, username: s.username.clone(), host: s.host.clone(), port: s.port, display_name: s.display_name.clone(), active: is_active, can_switch, email: s.email(), exchange: s.is_exchange() });
+        // Для защищённого профиля читаем пароль только при явном переключении.
+        let can_switch = if is_active {
+            true
+        } else {
+            let probe = key.clone();
+            match tokio::task::spawn_blocking(move || totp_gate(&probe)).await {
+                Ok(Ok(false)) => password_of(&state, &s).await.is_some(),
+                Ok(Ok(true)) => true,
+                _ => false,
+            }
+        };
+        let scope = ctx.as_ref().filter(|c| c.key == key && !c.is_closed()).map(|c| c.scope.clone());
+        out.push(AccountEntry { scope, key, username: s.username.clone(), host: s.host.clone(), port: s.port, display_name: s.display_name.clone(), active: is_active, can_switch, email: s.email(), exchange: s.is_exchange() });
     }
     out.sort_by_key(|a| !a.active);
     Ok(out)
@@ -822,7 +843,7 @@ pub async fn account_add(
     state.others.lock().await.insert(key.clone(), conn);
     list.push(s.clone());
     settings::save_accounts(&app, &list)?;
-    Ok(AccountEntry { key, username, host, port, display_name: String::new(), active: false, can_switch: true, email: s.email(), exchange: s.is_exchange() })
+    Ok(AccountEntry { scope: None, key, username, host, port, display_name: String::new(), active: false, can_switch: true, email: s.email(), exchange: s.is_exchange() })
 }
 
 /// Переключиться на другую учётную запись: сессия текущей закрывается, её пароль
@@ -834,17 +855,24 @@ pub async fn account_switch(app: AppHandle, state: State<'_, AppState>, key: Str
         .into_iter()
         .find(|a| settings::account_key(a) == key)
         .ok_or_else(|| AppError::Other("Учётная запись не найдена".into()))?;
-    if state.ctx_opt().await.is_some_and(|c| c.key == key) {
-        return Ok(LoginResult { account: account_of(&s), warning: None });
+    if let Some(ctx) = state.ctx_opt().await.filter(|c| c.key == key && !c.is_closed()) {
+        return Ok(LoginResult { account: account_of(&s, Some(ctx.scope.clone())), warning: None });
     }
+    let needs_totp = totp_gate(&key)?;
     let password = password_of(&state, &s).await.ok_or_else(|| AppError::Other("Пароль этой учётной записи не сохранён — удалите её и добавьте снова".into()))?;
     let creds = creds_of(&s, password);
     // Сначала проверяем вход: при ошибке остаёмся в текущей учётной записи.
-    let check = match state.others.lock().await.remove(&key) {
-        Some(c) => c,
-        None => imap::connect(&creds).await?,
-    };
-    check.logout().await;
+    let pooled = state.others.lock().await.remove(&key);
+    if !needs_totp {
+        let check = match pooled {
+            Some(c) => c,
+            None => imap::connect(&creds).await?,
+        };
+        check.logout().await;
+    } else {
+        drop(pooled);
+        state.others_last.lock().await.remove(&key);
+    }
 
     host::close_account_windows(&app);
     // Копии открытых вложений прежней учётной записи не видны после переключения.
@@ -859,17 +887,17 @@ pub async fn account_switch(app: AppHandle, state: State<'_, AppState>, key: Str
         state.session_passwords.lock().await.insert(account_key(&p.creds.username, &p.creds.host), p.creds.password);
     }
     *state.totp_setup.lock().await = None;
-    if totp_gate(&key)? {
+    if needs_totp {
         // Учётная запись с защитой кодом: прежний сеанс закрывается целиком, новый
         // откроется только после кода — до этого в памяти нет ничего ни от одной.
         end_session(&state).await;
         settings::save(&app, &s)?;
         state.set_pending(creds, s.clone(), None).await;
-        return Ok(LoginResult { account: Account { locked: true, ..account_of(&s) }, warning: None });
+        return Ok(LoginResult { account: Account { locked: true, ..account_of(&s, None) }, warning: None });
     }
-    start_session(&app, &state, creds, s.clone(), false).await?;
+    let (_, scope) = start_session(&app, &state, creds, s.clone(), false).await?;
     let warning = settings::save(&app, &s).err().map(|e| format!("Не удалось сохранить настройки: {e}"));
-    Ok(LoginResult { account: account_of(&s), warning })
+    Ok(LoginResult { account: account_of(&s, Some(scope)), warning })
 }
 
 /// Отключить неактивную учётную запись: забыть пароль и письма на компьютере.
@@ -920,10 +948,12 @@ where
     F: for<'c> Fn(&'c mut Connection) -> futures::future::BoxFuture<'c, Result<T>>,
 {
     let key = settings::account_key(s);
+    let source = state.ctx().await?;
     check_background_access(state, s).await?;
     let password = password_of(state, s).await.ok_or_else(|| AppError::Other("пароль не сохранён".into()))?;
     let creds = creds_of(s, password);
     let mut pool = state.others.lock().await;
+    state.mail_ctx(&source.scope).await?;
     for attempt in 0..2 {
         if !pool.contains_key(&key) {
             let c = tokio::time::timeout(Duration::from_secs(20), imap::connect(&creds)).await.map_err(|_| AppError::Timeout)??;
@@ -964,7 +994,7 @@ pub struct AccountUnread {
 /// Непрочитанные во «Входящих» других учётных записей.
 #[tauri::command]
 pub async fn accounts_unread(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<AccountUnread>> {
-    state.ctx().await?;
+    let ctx = state.ctx().await?;
     let mut out = Vec::new();
     for s in other_accounts(&app, &state).await {
         let key = settings::account_key(&s);
@@ -973,6 +1003,7 @@ pub async fn accounts_unread(app: AppHandle, state: State<'_, AppState>) -> Resu
             Err(e) => out.push(AccountUnread { key, unread: None, error: Some(e.to_string()) }),
         }
     }
+    state.mail_ctx(&ctx.scope).await?;
     Ok(out)
 }
 
@@ -988,7 +1019,7 @@ pub struct OtherNewMail {
 /// Первая проверка только запоминает последний UID.
 #[tauri::command]
 pub async fn accounts_poll(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<OtherNewMail>> {
-    state.ctx().await?;
+    let ctx = state.ctx().await?;
     let mut out = Vec::new();
     for s in other_accounts(&app, &state).await {
         let key = settings::account_key(&s);
@@ -1005,18 +1036,31 @@ pub async fn accounts_poll(app: AppHandle, state: State<'_, AppState>) -> Result
             Err(e) => log::warn!("new mail check for {key}: {e}"),
         }
     }
+    state.mail_ctx(&ctx.scope).await?;
     Ok(out)
 }
 
 #[cfg(test)]
 mod access_tests {
-    use super::background_allowed;
+    use super::*;
 
     #[test]
-    fn totp_profile_is_background_only_when_active() {
-        assert!(background_allowed(true, true), "активный после кода — можно");
-        assert!(!background_allowed(false, true), "чужой TOTP-профиль — нельзя");
-        assert!(background_allowed(false, false), "без TOTP — можно");
-        assert!(background_allowed(true, false));
+    fn background_probe_is_required_and_fails_closed() {
+        let mut calls = 0;
+        assert!(authorize_other(|| { calls += 1; Ok(true) }).is_err());
+        assert_eq!(calls, 1);
+        assert!(authorize_other(|| Err(AppError::NotLoggedIn)).is_err());
+        assert!(authorize_other(|| Ok(false)).is_ok());
+    }
+
+    #[test]
+    fn stale_window_or_wrong_account_is_rejected() {
+        let a = MailScope { key: "a".into(), session: "1".into() };
+        let b = MailScope { key: "b".into(), ..a.clone() };
+        let again = MailScope { session: "3".into(), ..a.clone() };
+        assert!(check_scope(&a, &a, false).is_ok());
+        assert!(check_scope(&a, &b, false).is_err());
+        assert!(check_scope(&again, &a, false).is_err());
+        assert!(check_scope(&a, &a, true).is_err());
     }
 }

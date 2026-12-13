@@ -1,8 +1,8 @@
 export type MailFilter = 'Все' | 'Непрочитанные' | 'Важные' | 'С флажком' | 'С вложениями'
 
 export type FolderRole = 'inbox' | 'drafts' | 'sent' | 'archive' | 'junk' | 'trash' | 'other'
-
 export interface Account {
+  scope: import('./mailDelete').MailScope | null
   username: string
   host: string
   port: number
@@ -651,6 +651,7 @@ export interface JobStatus {
 
 /** Подключённая учётная запись (несколько ящиков). */
 export interface AccountEntry {
+  scope: Account['scope']
   key: string
   username: string
   host: string
@@ -661,7 +662,6 @@ export interface AccountEntry {
   email?: string
   exchange?: boolean
 }
-
 export interface AccountUnread { key: string; unread: number | null; error: string | null }
 export interface OtherNewMail { key: string; label: string; items: MessageSummary[] }
 export type UnifiedItem = MessageSummary & { account: string; label: string; active: boolean }

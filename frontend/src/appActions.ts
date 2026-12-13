@@ -6,14 +6,15 @@ import { api, errorText, messageKey } from './api'
 import { trashFor } from './FolderPicker'
 import { buildDraft, ensureArchive, forwardDraft, withSignature } from './mailActions'
 import { byFolder, folderLabel } from './mailLabels'
-import { deleteNotice } from './mailDelete'
+import { deleteNotice, deleteTarget, type DeletePlan, type MailScope } from './mailDelete'
 import type { Draft, Folder, MessageDetail, MessageSummary, PickedFile, SignatureSet, UnifiedItem } from './types'
 
 export interface ActionsDeps {
+  scope: MailScope
   setNotice: (text: string) => void
   folders: Folder[]
   loadFolders: () => Promise<unknown>
-  setConfirmDelete: Dispatch<SetStateAction<MessageSummary[] | null>>
+  setConfirmDelete: Dispatch<SetStateAction<DeletePlan | null>>
   setRowMenu: Dispatch<SetStateAction<{ x: number; y: number; items: MessageSummary[] } | null>>
   checked: Set<string>
   pool: MessageSummary[]
@@ -37,7 +38,7 @@ export interface ActionsDeps {
 
 export function createActions(deps: ActionsDeps) {
   const {
-    setNotice, folders, loadFolders, setConfirmDelete, setRowMenu, checked, pool, selected,
+    scope, setNotice, folders, loadFolders, setConfirmDelete, setRowMenu, checked, pool, selected,
     setChecked, dropFromList, detail, windowOpened, profile, myAddress, sigs, signature,
     replySignature, startDraft, meFor, defaultSender, inlineCompose,
   } = deps
@@ -54,7 +55,17 @@ export function createActions(deps: ActionsDeps) {
     return u.account && !u.active ? u : null
   }
 
+  function canChange(items: MessageSummary[]): boolean {
+    const foreign = items.some((m) => {
+      const row = m as Partial<UnifiedItem>
+      return row.active === false || (row.account !== undefined && row.account !== scope.key)
+    })
+    if (foreign) setNotice('Выбраны письма другой учётной записи. Переключитесь на неё или измените выбор.')
+    return !foreign && items.length > 0
+  }
+
   async function moveTo(items: MessageSummary[], target: string) {
+    if (!canChange(items)) return
     const groups = byFolder(items)
     if (groups.length > 1) {
       for (const g of groups) await moveTo(g, target)
@@ -65,7 +76,7 @@ export function createActions(deps: ActionsDeps) {
     if (target === source) return
     const dest = folders.find((f) => f.id === target)
     try {
-      await api.moveMessages(source, items.map((m) => m.uid), target)
+      await api.moveMessages(scope, source, items.map((m) => m.uid), target)
       dropFromList(items, target)
       setNotice(`${items.length === 1 ? 'Письмо перемещено' : `Перемещено писем: ${items.length}`} в «${dest ? folderLabel(dest) : target}».`)
     } catch (error) {
@@ -73,34 +84,48 @@ export function createActions(deps: ActionsDeps) {
     }
   }
 
-  /** Удаление: в корзину своего ящика; из корзины (или без корзины) — безвозвратно, с подтверждением. */
+  // Сначала проверяем ВСЮ выборку, затем фиксируем маршрут каждой папки.
   function requestDelete(items: MessageSummary[], force = false) {
-    if (items.length === 0) return
-    const trash = trashFor(folders, items[0].folder)
-    if (!trash || trash.id === items[0].folder || force) setConfirmDelete(items)
-    else void deleteNow(items, false)
+    if (!canChange(items)) return
+    const plan: DeletePlan = { scope, groups: [], toTrash: 0, permanent: 0 }
+    for (const group of byFolder(items)) {
+      const folder = group[0].folder
+      if (!folders.some((f) => f.id === folder && f.selectable)) {
+        setNotice('Исходная папка недоступна. Обновите список папок.')
+        return
+      }
+      const target = deleteTarget(folder, trashFor(folders, folder)?.id, force)
+      plan.groups.push({ items: group, target })
+      if (target.permanent) plan.permanent += group.length
+      else plan.toTrash += group.length
+    }
+    if (plan.permanent) setConfirmDelete(plan)
+    else void deleteNow(plan)
   }
 
-  async function deleteNow(items: MessageSummary[], permanentAsked: boolean) {
+  async function deleteNow(plan: DeletePlan) {
     setConfirmDelete(null)
-    const groups = byFolder(items)
-    if (groups.length > 1) {
-      for (const g of groups) await deleteNow(g, permanentAsked)
+    if (plan.scope.key !== scope.key || plan.scope.session !== scope.session) {
+      setNotice('Сеанс изменился. Выберите письма заново.')
       return
     }
-    const source = items[0].folder
-    const trash = trashFor(folders, source)
-    const toTrash = !permanentAsked && trash && trash.id !== source ? trash.id : null
-    try {
-      const outcome = await api.deleteMessages(source, items.map((m) => m.uid), toTrash)
-      dropFromList(items, outcome === 'permanentlyDeleted' ? null : toTrash)
-      setNotice(deleteNotice[outcome])
-    } catch (error) {
-      setNotice(`Не удалось удалить: ${errorText(error)}`)
+    if (!canChange(plan.groups.flatMap((g) => g.items))) return
+    const notices = new Set<string>()
+    for (const { items, target } of plan.groups) {
+      try {
+        const outcome = await api.deleteMessages(plan.scope, items[0].folder, items.map((m) => m.uid), target)
+        if (outcome !== 'noop') dropFromList(items, target.trash)
+        notices.add(deleteNotice[outcome])
+      } catch (error) {
+        notices.add(`Не удалось удалить из «${items[0].folder}»: ${errorText(error)}`)
+        break
+      }
     }
+    setNotice([...notices].join(' '))
   }
 
   async function archive(items: MessageSummary[]) {
+    if (!canChange(items)) return
     const groups = byFolder(items)
     if (groups.length > 1) {
       for (const g of groups) await archive(g)
@@ -108,7 +133,7 @@ export function createActions(deps: ActionsDeps) {
     }
     if (items.length === 0) return
     try {
-      const target = await ensureArchive(folders, items[0].folder)
+      const target = await ensureArchive(scope, folders, items[0].folder)
       if (target.id === items[0].folder) {
         setNotice('Письмо уже в архиве.')
         return
@@ -121,7 +146,8 @@ export function createActions(deps: ActionsDeps) {
   }
 
   function openInWindow(m: MessageSummary) {
-    api.openMessageWindow(m.folder, m.uid, m.subject || '(без темы)')
+    if (!canChange([m])) return
+    api.openMessageWindow(scope, m.folder, m.uid, m.subject || '(без темы)')
       .then(() => { windowOpened.current = true })
       .catch((error) => setNotice(`Не удалось открыть окно: ${errorText(error)}`))
   }
@@ -132,6 +158,7 @@ export function createActions(deps: ActionsDeps) {
     // Как в Outlook: правый щелчок по отмеченным — меню для всех отмеченных, иначе — для этого письма.
     const items = checked.has(key) && checked.size > 1 ? pool.filter((x) => checked.has(messageKey(x))) : [m]
     if (!checked.has(key) && checked.size > 0) setChecked(new Set())
+    if (!canChange(items)) return
     setRowMenu({ x: e.clientX, y: e.clientY, items })
   }
 

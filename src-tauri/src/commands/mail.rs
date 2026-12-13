@@ -107,7 +107,7 @@ pub fn views_save(app: AppHandle, views: Vec<SavedView>) -> Result<()> {
 /// СЃРѕРµРґРёРЅРµРЅРёРµРј, СЃ РµС‘ РїР°СЂРѕР»РµРј; СѓС‡С‘С‚РЅС‹Рµ Р·Р°РїРёСЃРё, РєРѕС‚РѕСЂС‹Рµ РЅРµ РѕС‚РІРµС‚РёР»Рё, РїРµСЂРµС‡РёСЃР»РµРЅС‹ РІ `errors`.
 #[tauri::command]
 pub async fn search_others(app: AppHandle, state: State<'_, AppState>, query: String) -> Result<UnifiedInbox> {
-    state.ctx().await?;
+    let ctx = state.ctx().await?;
     let q = crate::search::Query::parse(&query);
     let mut items = Vec::new();
     let mut errors = Vec::new();
@@ -135,6 +135,7 @@ pub async fn search_others(app: AppHandle, state: State<'_, AppState>, query: St
     let ts = |i: &UnifiedItem| i.message.date.as_deref().and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok()).map(|d| d.timestamp()).unwrap_or(0);
     items.sort_by_key(|i| std::cmp::Reverse(ts(i)));
     items.truncate(500);
+    state.mail_ctx(&ctx.scope).await?;
     Ok(UnifiedInbox { items, errors })
 }
 
@@ -561,16 +562,17 @@ pub async fn attachment_data(state: State<'_, AppState>, folder: String, uid: u3
 }
 
 #[tauri::command]
-pub async fn create_folder(state: State<'_, AppState>, name: String) -> Result<()> {
+pub async fn create_folder(state: State<'_, AppState>, scope: MailScope, name: String) -> Result<()> {
     if name.trim().is_empty() || name.len() > 400 {
         return Err(AppError::Other("РќРµРєРѕСЂСЂРµРєС‚РЅРѕРµ РёРјСЏ РїР°РїРєРё".into()));
     }
-    with_conn!(state, c => imap::create_folder(c, &name))
+    let ctx = state.mail_ctx(&scope).await?;
+    with_ctx!(ctx, c => imap::create_folder(c, &name))
 }
 
 #[tauri::command]
-pub async fn move_messages(state: State<'_, AppState>, folder: String, uids: Vec<u32>, target: String) -> Result<()> {
-    let ctx = state.ctx().await?;
+pub async fn move_messages(state: State<'_, AppState>, scope: MailScope, folder: String, uids: Vec<u32>, target: String) -> Result<()> {
+    let ctx = state.mail_ctx(&scope).await?;
     let queued = queue_first(&ctx).await || match with_ctx!(ctx, c => imap::move_messages(c, &folder, &uids, &target)) {
         Ok(()) => false,
         Err(e) if queue_on(&ctx, &e).await => true,
@@ -578,6 +580,7 @@ pub async fn move_messages(state: State<'_, AppState>, folder: String, uids: Vec
     };
     if queued {
         let targets = targets(&ctx, &folder, &uids).await;
+        state.mail_ctx(&scope).await?;
         enqueue(&ctx, Op::Move { folder: folder.clone(), targets, target: target.clone() }).await?;
     }
     if let Some(st) = local(&ctx).await {
@@ -586,15 +589,29 @@ pub async fn move_messages(state: State<'_, AppState>, folder: String, uids: Vec
     Ok(())
 }
 
-/// РЈРґР°Р»РёС‚СЊ РїРёСЃСЊРјР°: РІ РєРѕСЂР·РёРЅСѓ `trash` РёР»Рё (РёР· РєРѕСЂР·РёРЅС‹) РЅР°СЃРѕРІСЃРµРј. `true` вЂ” РЅР°СЃРѕРІСЃРµРј.
+fn validate_delete(folder: &str, trash: Option<&str>, permanent: bool) -> Result<()> {
+    match (trash, permanent) {
+        (Some(t), false) if !t.trim().is_empty() && t != folder => Ok(()),
+        (None, true) => Ok(()),
+        _ => Err(AppError::Other("Проверьте папку назначения и подтвердите способ удаления".into())),
+    }
+}
+
+/// Окончательное удаление требует отдельного явного намерения.
 #[tauri::command]
 pub async fn delete_messages(
     state: State<'_, AppState>,
+    scope: MailScope,
     folder: String,
     uids: Vec<u32>,
     trash: Option<String>,
+    permanent: bool,
 ) -> Result<imap::DeleteOutcome> {
-    let ctx = state.ctx().await?;
+    let ctx = state.mail_ctx(&scope).await?;
+    validate_delete(&folder, trash.as_deref(), permanent)?;
+    if uids.is_empty() {
+        return Ok(imap::DeleteOutcome::Noop);
+    }
     let direct: Option<imap::DeleteOutcome> = if queue_first(&ctx).await {
         None
     } else {
@@ -608,6 +625,7 @@ pub async fn delete_messages(
         Some(p) => p,
         None => {
             let targets = targets(&ctx, &folder, &uids).await;
+            state.mail_ctx(&scope).await?;
             enqueue(&ctx, Op::Delete { folder: folder.clone(), targets, trash: trash.clone() }).await?;
             imap::DeleteOutcome::Queued
         }
@@ -671,5 +689,21 @@ pub(crate) async fn unified(app: &AppHandle, state: &AppState, role: imap::Folde
     let ts = |i: &UnifiedItem| i.message.date.as_deref().and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok()).map(|d| d.timestamp()).unwrap_or(0);
     items.sort_by_key(|i| std::cmp::Reverse(ts(i)));
     items.truncate(limit as usize * 2);
+    state.mail_ctx(&ctx.scope).await?;
     Ok(UnifiedInbox { items, errors })
+}
+
+#[cfg(test)]
+mod delete_tests {
+    use super::validate_delete;
+
+    #[test]
+    fn missing_trash_does_not_imply_permanent_delete() {
+        assert!(validate_delete("INBOX", Some("Trash"), false).is_ok());
+        assert!(validate_delete("Trash", None, true).is_ok());
+        assert!(validate_delete("INBOX", None, false).is_err());
+        assert!(validate_delete("Trash", Some("Trash"), false).is_err());
+        assert!(validate_delete("INBOX", Some(" "), false).is_err());
+        assert!(validate_delete("INBOX", Some("Trash"), true).is_err());
+    }
 }
