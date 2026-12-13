@@ -247,3 +247,4 @@ sanitize_composer_html msg
 sender_aliases_get
 sender_aliases_set
 open_site_window
+site_panel

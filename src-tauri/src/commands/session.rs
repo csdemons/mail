@@ -592,6 +592,7 @@ pub async fn totp_disable(state: State<'_, AppState>, code: String) -> Result<()
 /// Заблокировать программу: почта отключается, для продолжения нужен код.
 #[tauri::command]
 pub async fn lock_app(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
+    let _sites = state.site_windows.lock().await;
     let ctx = state.ctx().await?;
     match totp::state(&ctx.key) {
         totp::State::Present(_) => {}

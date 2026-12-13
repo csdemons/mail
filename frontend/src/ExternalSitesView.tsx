@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ExternalLink, Globe, Plus, Trash2 } from 'lucide-react'
 
 import { api, errorText } from './api'
@@ -7,8 +7,18 @@ import {
   saveExternalSites, siteDisplayName, type ExternalSite,
 } from './externalSites'
 
-/** Модуль «Внешние сайты»: 1С:Документооборот и другие веб-системы в отдельном окне. */
-export default function ExternalSitesView({ accountKey, onNotice }: { accountKey: string; onNotice: (text: string) => void }) {
+import type { MailScope } from './mailDelete'
+import SitePanel from './SitePanel'
+
+export default function ExternalSitesView({ scope, onNotice }: { scope: MailScope; onNotice: (text: string) => void }) {
+  const accountKey = scope.key
+  const [embedded, setEmbedded] = useState(false)
+  const [active, setActive] = useState<ExternalSite | null>(null)
+  useEffect(() => {
+    let alive = true
+    void api.appInfo().then((info) => { if (alive) setEmbedded(info.os === 'windows') }).catch(() => undefined)
+    return () => { alive = false }
+  }, [])
   const [sites, setSites] = useState<ExternalSite[]>(() => loadExternalSites(accountKey))
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
@@ -39,11 +49,18 @@ export default function ExternalSitesView({ accountKey, onNotice }: { accountKey
 
   async function open(site: ExternalSite) {
     try {
-      await api.openSiteWindow(site.url, site.name)
+      await api.openSiteWindow(scope, site.url, site.name)
     } catch (e) {
       onNotice(`Не удалось открыть «${site.name}»: ${errorText(e)}`)
     }
   }
+
+  function browser(site: ExternalSite) {
+    void api.openLink(site.url).catch((e) => onNotice(errorText(e)))
+  }
+
+  if (active && embedded) return <SitePanel scope={scope} site={active} back={() => setActive(null)}
+    separate={() => void open(active)} browser={() => browser(active)} />
 
   return (
     <div className="module-view external-sites">
@@ -51,8 +68,8 @@ export default function ExternalSitesView({ accountKey, onNotice }: { accountKey
         <div>
           <h2><Globe size={20} /> Внешние сайты</h2>
           <p className="settings-hint">
-            Веб-системы открываются в отдельном окне программы. Это окно не получает доступ к командам
-            и данным программы. Для входа, печати и SSO при необходимости используйте кнопку «В браузере». Во внутренней сети допустим http, но для внешнего доступа нужен https.
+            {embedded ? 'Сайт откроется внутри рабочего пространства.' : 'Сайт откроется в отдельном окне программы.'}
+            {' '}Для входа через другой домен и печати используйте «В браузере». Для ввода пароля выбирайте HTTPS.
           </p>
         </div>
         <span className="muted">{sites.length} / {MAX_EXTERNAL_SITES}</span>
@@ -83,17 +100,18 @@ export default function ExternalSitesView({ accountKey, onNotice }: { accountKey
           <span>Добавьте адрес 1С:Документооборота или другой веб-системы выше.</span>
         </div>
       ) : (
-        <ul className="external-list">
+        <ul className="site-cards">
           {sites.map((site) => (
             <li key={site.id} className="external-card">
               <span className="external-icon"><Globe size={18} /></span>
               <span className="external-text"><b>{site.name}</b><small>{site.url}</small></span>
+              {embedded && <button className="primary-button" type="button" onClick={() => setActive(site)}>
+                <Globe size={15} /> Открыть
+              </button>}
               <button className="secondary-button" type="button" onClick={() => void open(site)}>
-                <ExternalLink size={15} /> Открыть
+                <ExternalLink size={15} /> В окне
               </button>
-              <button className="text-button" type="button" onClick={() => void api.openLink(site.url).catch((e) => onNotice(`Не удалось открыть в браузере: ${errorText(e)}`))}>
-                В браузере
-              </button>
+              <button className="text-button" type="button" onClick={() => browser(site)}>В браузере</button>
               <button className="icon-button" type="button" aria-label={`Удалить ${site.name}`} title="Удалить"
                 onClick={() => update(sites.filter((s) => s.id !== site.id))}><Trash2 size={15} /></button>
             </li>

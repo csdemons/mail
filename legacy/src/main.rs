@@ -13,6 +13,9 @@ mod dav;
 #[path = "../../src-tauri/src/error.rs"]
 mod error;
 mod host;
+#[cfg(windows)]
+#[path = "site_panel.rs"]
+mod site_panel;
 #[path = "../../src-tauri/src/html.rs"]
 mod html;
 #[path = "../../src-tauri/src/policy.rs"]

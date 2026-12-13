@@ -48,12 +48,13 @@ export class ChatDelivery {
   private async refresh() {
     const v = ++this.version
     const list = await this.request<Readout | null>({ kind: 'list' })
-    if (v !== this.version) return
+    if (v !== this.version) return list !== null
     this.available = list !== null
     this.patch({ items: list?.items ?? [] })
+    return list !== null
   }
 
-  resync() { void this.refresh().catch((e) => this.patch({ error: message(e) })) }
+  resync() { void this.refresh().then(() => this.wake()).catch((e) => this.patch({ error: message(e) })) }
 
   start() {
     this.stopped = false
@@ -123,29 +124,41 @@ export class ChatDelivery {
     }).catch((e) => this.patch({ error: message(e) }))
   }
 
-  // Дожидаемся локального commit. Сетевой запрос не блокирует ввод следующего сообщения.
+  // Отменяем отложенную запись до первого await. При уходе из беседы
+  // saveNow уже не сможет поставить старый черновик следом за submit.
   async submit(token: string, text: string, replyTo: number | null, silent: boolean) {
     const submitted = this.drafts.get(token)
+    clearTimeout(this.pendingDrafts.get(token))
+    this.pendingDrafts.delete(token)
     return this.serial(async () => {
-      if (this.available === undefined) await this.refresh()
-      if (!this.available) return false
-      if (this.drafts.get(token) === submitted) {
-        clearTimeout(this.pendingDrafts.get(token))
-        this.pendingDrafts.delete(token)
-      }
-      let items: Pending[]
-      try { items = await this.request<Pending[]>({ kind: 'submit', token, text, replyTo, silent }) }
-      catch (e) {
-        const draft = this.drafts.get(token)
-        if (draft) this.save(token, draft)
+      try {
+        if (!await this.refresh()) return false
+        const items = await this.request<Pending[]>({ kind: 'submit', token, text, replyTo, silent })
+        ++this.version
+        this.patch({ items })
+        this.wake()
+        return true
+      } catch (e) {
+        if (submitted && submitted === this.drafts.get(token)) {
+          this.save(token, submitted)
+          this.saveNow(token)
+        }
         throw e
       }
-      ++this.version
-      this.patch({ items })
-      this.wake()
-      return true
     })
   }
+
+  // Прямая отправка (например, подпись к файлу) не проходит через Rust submit.
+  finishDraft(token: string, original: Draft | undefined, clearDisk: boolean) {
+    if (this.drafts.get(token) !== original) return false
+    this.drafts.delete(token)
+    if (clearDisk && original?.text) {
+      this.save(token, { text: '', mentions: [] })
+      this.saveNow(token)
+    }
+    return true
+  }
+
   resolve = async (id: string, retry: boolean) => {
     try {
       await this.serial(async () => {

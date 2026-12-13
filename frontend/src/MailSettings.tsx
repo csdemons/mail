@@ -229,7 +229,12 @@ export function OfflineSettings({ onNotice }: { onNotice: (text: string) => void
 
   async function run(fn: () => Promise<void>, done: string) {
     setBusy(true)
-    try { await fn(); onNotice(done); setSt(await api.offlineStatus()) } catch (e) { onNotice(errorText(e)) } finally { setBusy(false) }
+    try {
+      await fn()
+      window.dispatchEvent(new Event('offline-store-changed'))
+      onNotice(done)
+      setSt(await api.offlineStatus())
+    } catch (e) { onNotice(errorText(e)) } finally { setBusy(false) }
   }
 
   return (

@@ -76,14 +76,20 @@ fn icon_with_badge(count: u32) -> Option<tauri::image::Image<'static>> {
     Some(tauri::image::Image::new_owned(rgba, w, h))
 }
 
+// Пока в окне две страницы, get_webview_window("main") возвращает None.
+#[cfg(windows)]
+fn main_handle(app: &AppHandle) -> Option<tauri::Window> { app.get_window("main") }
+#[cfg(not(windows))]
+fn main_handle(app: &AppHandle) -> Option<tauri::WebviewWindow> { app.get_webview_window("main") }
+
 pub fn hide_main(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
+    if let Some(w) = main_handle(app) {
         let _ = w.hide();
     }
 }
 
 pub fn show_main(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
+    if let Some(w) = main_handle(app) {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
@@ -142,7 +148,7 @@ pub fn set_unread(app: &AppHandle, count: u32) {
             let _ = tray.set_icon(Some(icon));
         }
     }
-    if let Some(w) = app.get_webview_window("main") {
+    if let Some(w) = main_handle(app) {
         #[cfg(windows)]
         {
             let overlay = (count > 0).then(|| {
@@ -213,7 +219,11 @@ pub fn open_url(app: &AppHandle, url: &str) -> Result<()> {
 /// Файл — в программе по умолчанию (Word, Excel, LibreOffice, просмотрщик PDF…).
 /// Масштаб содержимого окна (как Ctrl+колесо в браузере). `false` — движок не умеет.
 pub fn set_zoom(app: &AppHandle, label: &str, factor: f64) -> bool {
-    app.get_webview_window(label).is_some_and(|w| w.set_zoom(factor).is_ok())
+    #[cfg(windows)]
+    let page = app.get_webview(label);
+    #[cfg(not(windows))]
+    let page = app.get_webview_window(label);
+    page.is_some_and(|w| w.set_zoom(factor).is_ok())
 }
 
 pub fn open_file(app: &AppHandle, path: &std::path::Path) -> Result<()> {
@@ -294,6 +304,8 @@ pub fn start_drag_out(app: &AppHandle, label: &str, paths: Vec<PathBuf>) -> Resu
 /// Все окна, кроме главного: письма, редактор документов, звонки — в них данные и сеанс
 /// учётной записи. Закрываются при выходе, переключении, блокировке и отключении Nextcloud.
 pub fn close_account_windows(app: &AppHandle) {
+    #[cfg(windows)]
+    crate::site_panel::close_all(app);
     for (label, w) in app.webview_windows() {
         if label != "main" {
             let _ = w.destroy();
