@@ -140,7 +140,7 @@ export default function App({ scope, account, initialNotice, onLogout, onLock, o
   const [cpDomain, setCpDomain] = useState<string | null>(null)
   const openHistory = useCallback((domain: string) => { setCpDomain(domain); setModule('counterparty') }, [])
   const [ncStatus, setNcStatus] = useState<NcStatus | null>(null)
-  const delivery = useChatDelivery(scope, ncStatus)
+  const delivery = useChatDelivery(scope, moduleControls.prefs.chat ? ncStatus : null)
   /** Общий поиск (Ctrl+K), задача из письма и переходы к найденному в других разделах. */
   const [globalOpen, setGlobalOpen] = useState(false)
   const [taskFor, setTaskFor] = useState<MessageSummary | null>(null)
@@ -538,7 +538,7 @@ export default function App({ scope, account, initialNotice, onLogout, onLock, o
         )}
         {module === 'deck' && ncStatus?.connected && <DeckView onNotice={setNotice} focus={deckFocus} onOpenMail={openMailById} onOpenFolder={(path) => openFound({ kind: 'file', f: { path, name: '', isDir: true, size: 0, modified: '', mime: '', fileId: null, shared: false, favorite: false, canWrite: true } })} onOpenOrg={openHistory} />}
         {module === 'chat' && ncStatus?.connected && <TalkView key={delivery.key} model={delivery} onUnread={setChatUnread} onNotice={setNotice} focus={talkFocus} onWrite={(address) => composeTo(address)} />}
-        {module === 'files' && ncStatus?.connected && <FilesView onNotice={setNotice} onSendLinks={sendLinks} focus={filesFocus} />}{module === 'external' && <ExternalSitesView accountKey={scope.key} onNotice={setNotice} />}
+        {module === 'files' && ncStatus?.connected && <FilesView onNotice={setNotice} onSendLinks={sendLinks} focus={filesFocus} />}{module === 'external' && <ExternalSitesView key={scope.session} scope={scope} onNotice={setNotice} />}
         {module === 'contacts' && (
           <ContactsView
             onLoaded={(list) => { setContacts(list); contactsRequested.current = true }}

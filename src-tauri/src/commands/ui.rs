@@ -212,7 +212,7 @@ pub async fn close_window(window: tauri::Window) -> Result<()> {
     window.close().map_err(|e| AppError::Other(format!("Не удалось закрыть окно: {e}")))
 }
 
-/// Адрес внешнего сайта: только https, без логина/пароля в URL.
+/// Адрес внешнего сайта. Служебные адреса WebView запрещены.
 pub(crate) fn parse_site_window_url(raw: &str) -> Result<url::Url> {
     let raw = raw.trim();
     if raw.is_empty() || raw.len() > 2048 {
@@ -221,6 +221,9 @@ pub(crate) fn parse_site_window_url(raw: &str) -> Result<url::Url> {
     let url = url::Url::parse(raw).map_err(|_| AppError::Other("Некорректный адрес сайта".into()))?;
     if !matches!(url.scheme(), "https" | "http") {
         return Err(AppError::Other("Сайт должен открываться по http:// или https://".into()));
+    }
+    if app_url_allowed(&url) || url.host_str().is_some_and(|h| matches!(h.trim_end_matches('.'), "tauri.localhost" | "ipc.localhost")) {
+        return Err(AppError::Other("Служебный адрес программы.".into()));
     }
     if url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
         return Err(AppError::Other("В адресе сайта не должно быть логина и пароля".into()));
@@ -236,10 +239,27 @@ fn site_window_label(account: &str, url: &str) -> String {
     format!("site-{h:x}")
 }
 
+/// Страница сайта не получает эту команду. Все операции упорядочены со сменой профиля.
+#[tauri::command]
+pub async fn site_panel(app: AppHandle, state: State<'_, AppState>, scope: MailScope, id: String, action: String, url: String, bounds: [u32; 4]) -> Result<()> {
+    let _switch = state.switching.lock().await;
+    let _sites = state.site_windows.lock().await;
+    let ctx = state.mail_ctx(&scope).await?;
+    #[cfg(windows)]
+    { crate::site_panel::apply(&app, &ctx, &id, &action, &url, bounds) }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, ctx, id, action, url, bounds);
+        Err(AppError::Other("Используйте отдельное окно программы.".into()))
+    }
+}
+
 /// Открыть внешний сайт в изолированном окне программы.
 #[tauri::command]
-pub async fn open_site_window(app: AppHandle, state: State<'_, AppState>, url: String, title: String) -> Result<()> {
-    let ctx = state.ctx().await?;
+pub async fn open_site_window(app: AppHandle, state: State<'_, AppState>, scope: MailScope, url: String, title: String) -> Result<()> {
+    let _switch = state.switching.lock().await;
+    let _sites = state.site_windows.lock().await;
+    let ctx = state.mail_ctx(&scope).await?;
     let parsed = parse_site_window_url(&url)?;
     let origin = parsed.origin();
     let label = site_window_label(&ctx.key, parsed.as_str());
@@ -302,5 +322,7 @@ mod site_window_url_tests {
         assert!(parse_site_window_url("javascript:alert(1)").is_err());
         assert!(parse_site_window_url("https://user:pass@doc.example.ru/").is_err());
         assert!(parse_site_window_url("").is_err());
+        assert!(parse_site_window_url("http://tauri.localhost/").is_err());
+        assert!(parse_site_window_url("https://ipc.localhost./").is_err());
     }
 }

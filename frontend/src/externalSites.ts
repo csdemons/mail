@@ -16,6 +16,7 @@ export function normalizeSiteUrl(raw: string): string | null {
     const url = new URL(value)
     if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !url.hostname) return null
     if (url.username || url.password) return null
+    if (['tauri.localhost', 'ipc.localhost'].includes(url.hostname.replace(/\.+$/, ''))) return null
     return url.toString()
   } catch {
     return null
@@ -69,4 +70,16 @@ export function newSiteId(): string {
   } catch {
     return `${Date.now()}-${Math.random().toString(36).slice(2)}`
   }
+}
+
+// Координаты DOM заданы в CSS-пикселях. WebView2 получает физические пиксели.
+export function panelBounds(rect: Pick<DOMRect, 'x' | 'y' | 'width' | 'height'>, scale: number, w: number, h: number) {
+  const { x, y, width, height } = rect
+  if (![x, y, width, height, scale, w, h].every(Number.isFinite) || scale <= 0) return null
+  const left = Math.ceil(x * scale)
+  const top = Math.ceil(y * scale)
+  const right = Math.floor(Math.min(w, x + width) * scale)
+  const bottom = Math.floor(Math.min(h, y + height) * scale)
+  if (left < 12 || top < 36 || right - left < 32 || bottom - top < 32) return null
+  return [left, top, right - left, bottom - top]
 }

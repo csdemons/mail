@@ -115,3 +115,50 @@ test('запоздавшая локальная история не вытесн
   await p
   assert.deepEqual(seen, [20])
 })
+
+test('выход из беседы при ожидании хранилища не воскрешает отправленный текст', async () => {
+  const calls = []
+  const a = new ChatDelivery('a', async (op) => {
+    calls.push(op.kind)
+    return op.kind === 'list' ? list : [pending]
+  })
+  a.save('a', { text: 'first', mentions: [] })
+  const commit = a.submit('a', 'first', null, false)
+  a.saveNow('a')
+  await commit
+  await setImmediate()
+  assert.deepEqual(calls, ['list', 'submit'])
+})
+
+test('после включения хранения в том же сеансе отправка попадает в очередь', async () => {
+  let enabled = false
+  const a = new ChatDelivery('a', async (op) => op.kind === 'list' ? (enabled ? list : null) : [pending])
+  assert.equal(await a.submit('a', 'first', null, false), false)
+  enabled = true
+  assert.equal(await a.submit('a', 'second', null, false), true)
+})
+
+test('после отключения хранения не вызывается локальная отправка', async () => {
+  let enabled = true
+  const a = new ChatDelivery('a', async (op) => op.kind === 'list' ? (enabled ? list : null) : [pending])
+  assert.equal(await a.submit('a', 'first', null, false), true)
+  enabled = false
+  assert.equal(await a.submit('a', 'second', null, false), false)
+})
+
+test('после прямой отправки удаляем старую подпись с диска и сохраняем новый ввод', async () => {
+  const calls = []
+  const a = new ChatDelivery('a', async (op) => { calls.push(op); return list })
+  const original = { text: 'caption', mentions: [] }
+  a.save('a', original)
+  a.saveNow('a')
+  await setImmediate()
+  assert.equal(a.finishDraft('a', original, true), true)
+  await setImmediate()
+  assert.deepEqual(calls.filter((op) => op.kind === 'draft').map((op) => op.draft.text), ['caption', ''])
+  a.save('a', { text: 'next', mentions: [] })
+  assert.equal(a.finishDraft('a', original, true), false)
+  a.saveNow('a')
+  await setImmediate()
+  assert.equal(calls.at(-1).draft.text, 'next')
+})

@@ -213,7 +213,9 @@ export const api = {
   ncSearchUsers: (search: string) => invoke<NcUser[]>('nc_search_users', { search }),
   talkCreate: (users: string[], name: string | null) => invoke<string>('talk_create', { users, name }),
   openLink: (url: string) => invoke<void>('open_link', { url }),
-  openSiteWindow: (url: string, title: string) => invoke<void>('open_site_window', { url, title }),
+  openSiteWindow: (scope: MailScope, url: string, title: string) => rawInvoke<void>('open_site_window', { scope, url, title }),
+  sitePanel: (scope: MailScope, id: string, action: string, url: string, bounds: number[]) =>
+    rawInvoke<void>('site_panel', { scope, id, action, url, bounds }),
   ncFilesList: (path: string) => invoke<NcFile[]>('nc_files_list', { path }),
   ncFilesMkdir: (parent: string, name: string) => invoke<string>('nc_files_mkdir', { parent, name }),
   ncFilesUpload: (dir: string, attachments: string[]) => invoke<string[]>('nc_files_upload', { dir, attachments }),

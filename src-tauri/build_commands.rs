@@ -122,8 +122,10 @@ pub fn write_capabilities(commands: &[Command], dir: &Path) {
             .join(",\n")
     };
     let cap = |id: &str, desc: &str, window: &str, list: String| {
+        // Выдача прав всему окну затронула бы дочернюю страницу сайта.
+        let target = if id == "default" { "webviews" } else { "windows" };
         format!(
-            "{{\n  \"$schema\": \"../gen/schemas/desktop-schema.json\",\n  \"identifier\": \"{id}\",\n  \"description\": \"{desc}\",\n  \"windows\": [\n    \"{window}\"\n  ],\n  \"permissions\": [\n{list}\n  ]\n}}\n"
+            "{{\n  \"$schema\": \"../gen/schemas/desktop-schema.json\",\n  \"identifier\": \"{id}\",\n  \"description\": \"{desc}\",\n  \"{target}\": [\n    \"{window}\"\n  ],\n  \"permissions\": [\n{list}\n  ]\n}}\n"
         )
     };
     write_if_changed(

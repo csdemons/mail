@@ -344,9 +344,11 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
     // или раздел — черновик очищается именно у этой беседы и только если текст не меняли.
     const room = token
     const sentDraft = draft
-    const sentMentions = new Map(mentionMap.current)
+    const original = drafts.get(room)
     const text = withMentions(draft)
-    if (!editing && draftOwner.current === room) { mentionMap.current.clear(); setDraft((d) => (d === sentDraft ? '' : d)); drafts.delete(room) }
+    // Поле очищаем сразу; исходный черновик остаётся в памяти до подтверждения,
+    // чтобы ошибка не потеряла текст, а новый ввод не перетёрся.
+    if (!editing && draftOwner.current === room) setDraft((d) => (d === sentDraft ? '' : d))
     let queued = false
     try {
       const wasEditing = Boolean(editing)
@@ -383,30 +385,16 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
           setDraft(saved?.text ?? '')
         }
       } else {
-        if (drafts.get(room)?.text === sentDraft) {
-          if (!queued && canStore(rooms?.find((r) => r.token === room))) model.save(room, { text: '', mentions: [] })
-          else drafts.delete(room)
-        }
-        if (here) {
-          if (!drafts.has(room)) mentionMap.current.clear()
+        const clearDisk = !queued && canStore(rooms?.find((r) => r.token === room))
+        model.finishDraft(room, original, clearDisk)
+        if (here && !drafts.get(room)?.text) {
+          mentionMap.current.clear()
           setDraft((d) => (d === sentDraft ? '' : d))
         }
       }
-      if (here) { setReplyTo(null); setSilent(false); setThreadTitle(null) }
+      if (here && !drafts.get(room)?.text) { setReplyTo(null); setSilent(false); setThreadTitle(null) }
     } catch (e) {
-      if (!editing && sentDraft) {
-        if (draftOwner.current === room) {
-          setDraft((d) => {
-            if (d) return d
-            mentionMap.current = new Map(sentMentions)
-            return sentDraft
-          })
-        } else {
-          // Ушли в другую беседу — черновик вернётся при переходе обратно.
-          const restored = { text: sentDraft, mentions: [...sentMentions.entries()] }
-          drafts.set(room, restored); model.save(room, restored)
-        }
-      }
+      if (!editing && sentDraft && draftOwner.current === room) setDraft((d) => d || sentDraft)
       setError(errorText(e))
     } finally {
       sendingRef.current = false

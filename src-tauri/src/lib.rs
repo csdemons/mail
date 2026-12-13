@@ -1,3 +1,5 @@
+#[cfg(windows)]
+mod site_panel;
 #[doc(hidden)]
 pub mod dav;
 mod error;

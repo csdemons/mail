@@ -9,7 +9,13 @@ export function useChatDelivery(scope: MailScope, nc: NcStatus | null) {
   const id = nc?.connected ? nc.chatId : ''
   const model = useMemo(() => new ChatDelivery(scope.session + '/' + id, (action) =>
     api.talkLocal(scope, id, action)), [scope.key, scope.session, id])
-  useEffect(() => { if (id) return model.start() }, [model, id])
+  useEffect(() => {
+    if (!id) return
+    const stop = model.start()
+    const reload = () => model.resync()
+    window.addEventListener('offline-store-changed', reload)
+    return () => { window.removeEventListener('offline-store-changed', reload); stop() }
+  }, [model, id])
   return model
 }
 
