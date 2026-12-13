@@ -1,5 +1,5 @@
 import { invoke as rawInvoke } from '@tauri-apps/api/core'
-import type { DeleteOutcome } from './mailDelete'
+import type { DeleteOutcome, DeleteTarget, MailScope } from './mailDelete'
 import type { BusySlot, NcProfile, CalendarFile, CalendarImport, ConnectionStatus, Counterparty, CounterpartyTimeline, DeckActivity, Dossier, RuleSet,
   Account, Category, MailTemplate, DesktopPrefs, OfflineStatus, Scheduled, SendTicket, TotpSetup, TotpStatus, Contact, NcFile, NcShare, UploadedLink, DeckAttachment, DeckBoardDetails, DeckComment, ContactInput, ContactsResult, DeckBoard, DeckStack, EventInput, EventsResult, Folder, NcStatus,
   SieveFilter, TalkChunk, TalkFeatures, NcCalendar, TalkEvent, TalkReminderItem, NcAbsence, NcTask, TalkBan, TalkScheduled, TalkThread, TalkThreadTarget, TalkMention, NcUser, TalkRoom, TalkParticipant, TalkSearchHit, TalkPoll, TalkMessage, LinkPreview, LoginResult, MessageDetail, MessagePage,
@@ -301,8 +301,8 @@ export const api = {
   /** `beforeUid` — UID последнего показанного письма (курсор догрузки). */
   listMessages: (folder: string, beforeUid: number | null = null, limit = PAGE_SIZE) =>
     invoke<MessagePage>('list_messages', { folder, beforeUid, limit }),
-  createFolder: (name: string) => invoke<void>('create_folder', { name }),
-  openMessageWindow: (folder: string, uid: number, title: string) => invoke<void>('open_message_window', { folder, uid, title }),
+  createFolder: (scope: MailScope, name: string) => invoke<void>('create_folder', { scope, name }),
+  openMessageWindow: (scope: MailScope, folder: string, uid: number, title: string) => invoke<void>('open_message_window', { scope, folder, uid, title }),
   openComposeWindow: (draft: string) => invoke<void>('open_compose_window', { draft }),
   e2eInlineCompose: () => invoke<boolean>('e2e_inline_compose'),
   pollNewMail: (folder: string, afterUid: number, limit: number) =>
@@ -329,9 +329,9 @@ export const api = {
   messageHtmlRemote: (folder: string, uid: number) => invoke<string>('message_html_remote', { folder, uid }),
   attachmentData: (folder: string, uid: number, index: number) => invoke<{ name: string; data: string }>('attachment_data', { folder, uid, index }),
   closeWindow: () => invoke<void>('close_window'),
-  moveMessages: (folder: string, uids: number[], target: string) => invoke<void>('move_messages', { folder, uids, target }),
-  /** true — письма удалены безвозвратно (корзины нет или удаляли из неё). */
-  deleteMessages: (folder: string, uids: number[], trash: string | null) => invoke<DeleteOutcome>('delete_messages', { folder, uids, trash }),
+  moveMessages: (scope: MailScope, folder: string, uids: number[], target: string) => invoke<void>('move_messages', { scope, folder, uids, target }),
+  deleteMessages: (scope: MailScope, folder: string, uids: number[], target: DeleteTarget) =>
+    invoke<DeleteOutcome>('delete_messages', { scope, folder, uids, ...target }),
   mailFiltersGet: () => invoke<{ filters: SieveFilter[] }>('mail_filters_get'),
   mailFiltersSave: (filters: SieveFilter[]) => invoke<void>('mail_filters_save', { filters }),
   rulesGet: () => invoke<RuleSet>('rules_get'),
@@ -405,7 +405,7 @@ export const NC_MAIL_DIR = '/Почта'
  *  чтобы другой сотрудник на этом компьютере не увидел чужие данные. */
 const sessionResetters = new Set<() => void>()
 export function onSessionReset(fn: () => void) { sessionResetters.add(fn) }
-export function resetSession() { sessionResetters.forEach((fn) => fn()) }
+export function resetSession() { inflight.clear(); sessionResetters.forEach((fn) => fn()) }
 
 /** Как открылся документ: в окне программы (редактор Nextcloud) или в браузере. */
 export interface EditResult { inApp: boolean; path: string }

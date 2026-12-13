@@ -14,13 +14,13 @@ import MdnBar from './MdnBar'
 import { useOutbox } from './sending'
 import { trashFor } from './FolderPicker'
 import { buildDraft, ensureArchive, forwardDraft, initials, senderLabel, withSignature } from './mailActions'
-import { deleteNotice } from './mailDelete'
+import { deleteNotice, deleteTarget, type DeleteTarget, type MailScope } from './mailDelete'
 import type { Contact, Draft, Folder, MessageDetail, Settings, SignatureSet } from './types'
 import { signatureById } from './drafting'
 import { SkeletonReader } from './Skeleton'
 
 declare global {
-  interface Window { __RRCKI_MESSAGE?: { folder: string; uid: number } }
+  interface Window { __RRCKI_MESSAGE?: { scope: MailScope; folder: string; uid: number } }
 }
 
 const FONT_KEY = 'rrcki-mail.reader-font'
@@ -34,7 +34,7 @@ function loadNumber(key: string, fallback: number) {
 }
 
 /** Отдельное окно письма: крупный текст для длинных писем и все действия над письмом. */
-export default function MessageWindow({ folder, uid }: { folder: string; uid: number }) {
+export default function MessageWindow({ scope, folder, uid }: { scope: MailScope; folder: string; uid: number }) {
   usePersonalTheme(currentThemeAccount())
   const [detail, setDetail] = useState<MessageDetail | null>(null)
   const [error, setError] = useState('')
@@ -117,22 +117,29 @@ export default function MessageWindow({ folder, uid }: { folder: string; uid: nu
 
   async function archive() {
     try {
-      const target = await ensureArchive(folders, folder)
+      const target = await ensureArchive(scope, folders, folder)
       if (target.id === folder) return setNotice('Письмо уже в архиве.')
-      await api.moveMessages(folder, [uid], target.id)
+      await api.moveMessages(scope, folder, [uid], target.id)
       await done('Письмо перемещено в архив.')
     } catch (e) {
       setNotice(`Не удалось архивировать: ${errorText(e)}`)
     }
   }
 
-  async function remove(permanent: boolean) {
+  function requestRemoval(force: boolean) {
+    if (!folders.some((f) => f.id === folder && f.selectable)) {
+      setNotice('Исходная папка недоступна. Откройте письмо заново.')
+      return
+    }
+    const target = deleteTarget(folder, trashFor(folders, folder)?.id, force)
+    if (target.permanent) setConfirmDelete(true)
+    else void remove(target)
+  }
+
+  async function remove(target: DeleteTarget) {
     setConfirmDelete(false)
-    const trash = trashFor(folders, folder)
-    const toTrash = !permanent && trash && trash.id !== folder ? trash.id : null
-    if (!toTrash && !permanent) return setConfirmDelete(true)
     try {
-      const outcome = await api.deleteMessages(folder, [uid], toTrash)
+      const outcome = await api.deleteMessages(scope, folder, [uid], target)
       await done(deleteNotice[outcome])
     } catch (e) {
       setNotice(`Не удалось удалить: ${errorText(e)}`)
@@ -156,7 +163,7 @@ export default function MessageWindow({ folder, uid }: { folder: string; uid: nu
       const ctrl = e.ctrlKey || e.metaKey
       if (ctrl && e.key.toLowerCase() === 'r') { e.preventDefault(); startDraft(e.shiftKey ? 'replyAll' : 'reply') }
       else if (ctrl && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); startDraft('forward') }
-      else if (e.key === 'Delete') { e.preventDefault(); void remove(e.shiftKey) }
+      else if (e.key === 'Delete') { e.preventDefault(); requestRemoval(e.shiftKey) }
       else if (ctrl && (e.key === '+' || e.key === '=')) { e.preventDefault(); setFont((f) => Math.min(28, f + 1)) }
       else if (ctrl && e.key === '-') { e.preventDefault(); setFont((f) => Math.max(11, f - 1)) }
       else if (e.key === 'Escape') void api.closeWindow().catch(() => undefined)
@@ -178,7 +185,7 @@ export default function MessageWindow({ folder, uid }: { folder: string; uid: nu
           <button className="icon-button" aria-label="Непрочитанное" title={detail.unread ? 'Отметить прочитанным' : 'Отметить непрочитанным'} onClick={() => void toggle('seen')}><Mail size={18} /></button>
           <span className="toolbar-sep" />
           <button className="icon-button" aria-label="Архивировать" title="В архив" onClick={() => void archive()}><Archive size={18} /></button>
-          <button className="icon-button danger-icon" aria-label="Удалить письмо" title="Удалить (Del)" onClick={() => void remove(false)}><Trash2 size={18} /></button>
+          <button className="icon-button danger-icon" aria-label="Удалить письмо" title="Удалить (Del)" onClick={() => requestRemoval(false)}><Trash2 size={18} /></button>
         </>}
         <div className="reader-toolbar-spacer" />
         <button className="icon-button soft" aria-label="Мельче" title="Мельче (Ctrl −)" onClick={() => setFont((f) => Math.max(11, f - 1))}><Minus size={16} /></button>
@@ -210,10 +217,10 @@ export default function MessageWindow({ folder, uid }: { folder: string; uid: nu
       {confirmDelete && <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setConfirmDelete(false) }}>
         <div className="settings-modal confirm-modal" role="alertdialog" aria-label="Подтверждение удаления">
           <strong>Удалить безвозвратно?</strong>
-          <p>Письмо «{detail?.subject || '(без темы)'}» будет удалено без возможности восстановления.</p>
+          <p>Письмо «{detail?.subject || '(без темы)'}» будет удалено безвозвратно или помечено к удалению, если сервер не поддерживает выборочную очистку.</p>
           <div className="settings-actions">
-            <button className="secondary-button" onClick={() => setConfirmDelete(false)}>Отмена</button>
-            <button className="primary-button danger-button" autoFocus onClick={() => void remove(true)}><Trash2 size={15} /> Удалить</button>
+            <button className="secondary-button" autoFocus onClick={() => setConfirmDelete(false)}>Отмена</button>
+            <button className="primary-button danger-button" onClick={() => void remove({ permanent: true, trash: null })}><Trash2 size={15} /> Удалить</button>
           </div>
         </div>
       </div>}

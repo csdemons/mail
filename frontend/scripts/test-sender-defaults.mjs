@@ -35,7 +35,7 @@ const { createActions } = await load('appActions.ts', {
   './FolderPicker': folderMock,
   './mailActions': mailActionsMock,
   './mailLabels': mailLabelsMock,
-  './mailDelete': 'export const deleteNotice = {}',
+  './mailDelete': 'export const deleteNotice = {}; export const deleteTarget = null',
 })
 
 function deps(overrides = {}) {

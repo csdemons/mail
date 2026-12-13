@@ -22,7 +22,7 @@
     "test:extra": "node --test scripts/test-fe-extra.mjs",
     "test:talk-feed": "node --test scripts/test-talk-feed.mjs",
     "test:sender-defaults": "node --test scripts/test-sender-defaults.mjs",
-    "test:delete-outcome": "node --test scripts/test-delete-outcome.mjs",
+    "test:delete-outcome": "node --test scripts/test-delete-outcome.mjs scripts/test-mail-selection.mjs",
     "test:talk-drop": "node --test scripts/test-talk-drop.mjs"
   },
   "dependencies": {

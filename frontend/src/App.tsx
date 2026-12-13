@@ -66,6 +66,7 @@ import ConfirmDeleteDialog from './ConfirmDeleteDialog'
 import RecoveredDraftDialog from './RecoveredDraftDialog'
 
 interface Props {
+  scope: import('./mailDelete').MailScope
   account: Account
   initialNotice: string
   onLogout: () => void
@@ -80,7 +81,7 @@ interface Props {
 let focusSeq = 0
 const nextFocus = () => ++focusSeq
 
-export default function App({ account, initialNotice, onLogout, onLock, onSwitch, initialOpen }: Props) {
+export default function App({ scope, account, initialNotice, onLogout, onLock, onSwitch, initialOpen }: Props) {
   // Контекст этой учётной записи с прошлого раза (переключение туда и обратно).
   const viewKey = `${account.username}@${account.host}`.toLowerCase()
   // Свой адрес: у Exchange логин может быть DOMAIN\\user.
@@ -109,7 +110,7 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
   const [checked, setChecked] = useState<Set<string>>(new Set())
   const anchorKey = useRef('')
   const [movePicker, setMovePicker] = useState<MessageSummary[] | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState<MessageSummary[] | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<import('./mailDelete').DeletePlan | null>(null)
   const [showFilters, setShowFilters] = useState(false)
   const [filterSeed, setFilterSeed] = useState<MessageSummary | null>(null)
   /** Контекстное меню письма: где открыто и к каким письмам относится. */
@@ -411,7 +412,7 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
     actionTargets, otherOf, moveTo, requestDelete, deleteNow, archive, openInWindow, openRowMenu,
     newDraft, composeInWindow, openComposer, composeTo, composeFor,
   } = createActions({
-    setNotice, folders, loadFolders, setConfirmDelete, setRowMenu, checked, pool, selected,
+    scope, setNotice, folders, loadFolders, setConfirmDelete, setRowMenu, checked, pool, selected,
     setChecked, dropFromList, detail, windowOpened, profile, myAddress, sigs, signature,
     replySignature, startDraft, meFor, defaultSender: (folder) => mailboxOf(folder ?? folderId), inlineCompose,
   })
@@ -447,7 +448,7 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
       const nextMsg = next ? pool.find((m) => messageKey(m) === next) : undefined
       setSelectedKey('')
       setDetail(null)
-      if (nextMsg) void openMessage(nextMsg)
+      if (nextMsg && !otherOf(nextMsg)) void openMessage(nextMsg)
     }
   }
 
@@ -529,7 +530,7 @@ export default function App({ account, initialNotice, onLogout, onLock, onSwitch
         <ModuleRail {...{ modules: railModules, module, setModule: switchModule, mailUnread: inboxUnseen + othersUnseen, chatUnread }} />
 
         {module === 'calendar' && <CalendarView onNotice={setNotice} focus={eventFocus} />}
-        {module === 'counterparty' && <CounterpartyView domain={cpDomain} onDomain={setCpDomain} onCompose={composeTo} onNotice={setNotice} onOpen={openFound}
+        {module === 'counterparty' && <CounterpartyView scope={scope} domain={cpDomain} onDomain={setCpDomain} onCompose={composeTo} onNotice={setNotice} onOpen={openFound}
           ncConnected={Boolean(ncStatus?.connected)} onTask={ncStatus?.connected ? setTaskFor : undefined} />}
         {(module === 'deck' || module === 'chat' || module === 'files') && ncStatus && !ncStatus.connected && (
           <div className="module-view nc-gate"><NcConnect status={ncStatus} onChange={setNcStatus} /></div>

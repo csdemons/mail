@@ -82,7 +82,7 @@ export function buildDraft(mode: 'reply' | 'replyAll' | 'forward', m: MessageDet
 const ARCHIVE_NAMES = ['archive', 'archives', 'архив']
 
 /** Папка «Архив» того же ящика; если её нет — создаётся («Archive» в корне ящика). */
-export async function ensureArchive(folders: Folder[], folderId: string): Promise<{ id: string; created: boolean }> {
+export async function ensureArchive(scope: import('./mailDelete').MailScope, folders: Folder[], folderId: string): Promise<{ id: string; created: boolean }> {
   const folder = folders.find((f) => f.id === folderId)
   const box = folder ? sharedMailboxOf(folders, folder) : null
   const same = folders.filter((f) => f.selectable && sharedMailboxOf(folders, f) === box)
@@ -90,6 +90,6 @@ export async function ensureArchive(folders: Folder[], folderId: string): Promis
     ?? same.find((f) => ARCHIVE_NAMES.includes(f.name.toLowerCase()) && f.depth === (box ? 2 : 0))
   if (found) return { id: found.id, created: false }
   const id = box ? `${box}/Archive` : 'Archive'
-  await api.createFolder(id)
+  await api.createFolder(scope, id)
   return { id, created: true }
 }

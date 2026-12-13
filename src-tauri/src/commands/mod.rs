@@ -103,10 +103,18 @@ impl PickedResource {
     }
 }
 
+/// Идентификатор для обнаружения устаревших команд. Не является секретом.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MailScope {
+    pub key: String,
+    pub session: String,
+}
+
 /// Всё, что принадлежит сеансу одной учётной записи. Создаётся при входе
 /// (переключении), закрывается при выходе, блокировке и переключении; операции,
 /// начатые в этом сеансе, держат на него ссылку и не видят другую учётную запись.
 pub struct AccountCtx {
+    scope: MailScope,
     /// `логин@сервер` в нижнем регистре.
     pub key: String,
     creds: Credentials,
@@ -149,9 +157,11 @@ impl AccountCtx {
     pub(crate) async fn set_profile(&self, p: Settings) {
         *self.profile.lock().await = p;
     }
-    fn new(creds: Credentials, profile: Settings) -> Self {
+    fn new(creds: Credentials, profile: Settings, session: u64) -> Self {
+        let key = account_key(&creds.username, &creds.host);
         AccountCtx {
-            key: account_key(&creds.username, &creds.host),
+            scope: MailScope { key: key.clone(), session: session.to_string() },
+            key,
             nc: Mutex::new(load_nc(&profile)),
             creds,
             profile: Mutex::new(profile),
@@ -224,10 +234,24 @@ impl AccountCtx {
     }
 }
 
+fn check_scope(actual: &MailScope, expected: &MailScope, closed: bool) -> Result<()> {
+    if closed || actual != expected {
+        return Err(AppError::Other("Сеанс изменился. Обновите список писем и повторите выбор.".into()));
+    }
+    Ok(())
+}
+
 impl AppState {
     /// Контекст активной учётной записи.
     async fn ctx(&self) -> Result<Arc<AccountCtx>> {
         self.active.lock().await.clone().ok_or(AppError::NotLoggedIn)
+    }
+
+    // Сравниваем с тем же Arc, на котором выполнятся операция и запись очереди.
+    async fn mail_ctx(&self, expected: &MailScope) -> Result<Arc<AccountCtx>> {
+        let ctx = self.ctx().await?;
+        check_scope(&ctx.scope, expected, ctx.is_closed())?;
+        Ok(ctx)
     }
 
     async fn ctx_opt(&self) -> Option<Arc<AccountCtx>> {
@@ -370,8 +394,8 @@ macro_rules! with_ctx {
 /// Начать сеанс учётной записи: прежний контекст закрывается, создаётся новый.
 /// `allow_offline`: пароль уже проверен раньше (сохранён, блокировка) — если
 /// сервер недоступен, а письма есть на компьютере, сеанс открывается без сети.
-/// Возвращает `true`, если есть связь.
-async fn start_session(app: &AppHandle, state: &AppState, creds: Credentials, profile: Settings, allow_offline: bool) -> Result<bool> {
+/// Возвращает доступность сети и идентификатор именно созданного сеанса.
+async fn start_session(app: &AppHandle, state: &AppState, creds: Credentials, profile: Settings, allow_offline: bool) -> Result<(bool, MailScope)> {
     let conn = match imap::connect(&creds).await {
         Ok(c) => Some(c),
         Err(e) if allow_offline && e.is_offline() && offline_possible(app, &account_key(&creds.username, &creds.host)) => {
@@ -380,8 +404,9 @@ async fn start_session(app: &AppHandle, state: &AppState, creds: Credentials, pr
         }
         Err(e) => return Err(e),
     };
-    state.session.fetch_add(1, Ordering::SeqCst);
-    let ctx = Arc::new(AccountCtx::new(creds, profile));
+    let session = state.session.fetch_add(1, Ordering::SeqCst);
+    let ctx = Arc::new(AccountCtx::new(creds, profile, session));
+    let scope = ctx.scope.clone();
     let online = conn.is_some();
     match conn {
         Some(c) => *ctx.conn.lock().await = Some(c),
@@ -392,7 +417,7 @@ async fn start_session(app: &AppHandle, state: &AppState, creds: Credentials, pr
         old.close().await;
     }
     tauri::async_runtime::spawn(run_scheduler(app.clone(), ctx));
-    Ok(online)
+    Ok((online, scope))
 }
 
 /// Можно ли открыть сеанс без сети: хранить почту на компьютере разрешено, и
@@ -425,8 +450,9 @@ fn load_nc(p: &Settings) -> Option<(nextcloud::NcCreds, String)> {
     Some((nextcloud::NcCreds { base, login: p.nextcloud_login.clone(), app_password: password }, uid))
 }
 
-fn account_of(s: &Settings) -> Account {
+fn account_of(s: &Settings, scope: Option<MailScope>) -> Account {
     Account {
+        scope,
         username: s.username.clone(),
         host: s.host.clone(),
         port: s.port,
