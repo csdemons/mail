@@ -53,11 +53,11 @@ test('обязательные разделы нельзя выключить, �
   globalThis.localStorage = new Store()
   globalThis.localStorage.setItem('rrcki-mail.modules', JSON.stringify({ chat: false, files: false, deck: false, mail: false, junk: true }))
   const prefs = prefsMod.loadModulePrefs()
-  assert.deepEqual(prefs, { deck: false, chat: false, files: false }, 'чужие ключи не просачиваются')
+  assert.deepEqual(prefs, { deck: false, chat: false, files: false, external: false }, 'чужие ключи не просачиваются')
   assert.equal(prefsMod.moduleEnabled('mail', prefs), true)
   assert.equal(prefsMod.moduleEnabled('calendar', prefs), true)
   assert.equal(prefsMod.moduleEnabled('chat', prefs), false)
-  assert.deepEqual(prefsMod.enabledModules(prefs).filter((m) => ['deck', 'chat', 'files'].includes(m)), [])
+  assert.deepEqual(prefsMod.enabledModules(prefs).filter((m) => ['deck', 'chat', 'files', 'external'].includes(m)), [])
 })
 
 test('счётчики рейла: почта и чат раздельные, мусор превращается в ноль', () => {

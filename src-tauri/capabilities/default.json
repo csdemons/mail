@@ -245,6 +245,7 @@
     "allow-nc-sharing-caps",
     "allow-sanitize-composer-html",
     "allow-sender-aliases-get",
-    "allow-sender-aliases-set"
+    "allow-sender-aliases-set",
+    "allow-open-site-window"
   ]
 }

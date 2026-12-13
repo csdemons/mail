@@ -227,3 +227,37 @@ pub fn open_external_window(app: &AppHandle, label: &str, title: &str, url: url:
         .map_err(|e| AppError::Other(format!("Не удалось открыть окно редактора: {e}")))?;
     Ok(())
 }
+
+/// Окно внешнего сайта (1С и другие веб-системы) для Tauri 1.
+pub fn open_site_window(
+    app: &AppHandle,
+    label: &str,
+    title: &str,
+    url: url::Url,
+    profile: &std::path::Path,
+    allowed_origin: url::Origin,
+) -> Result<()> {
+    if let Some(w) = app.get_window(label) {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let allowed = allowed_origin.clone();
+    tauri::WindowBuilder::new(app, label, tauri::WindowUrl::External(url))
+        .title(title)
+        .inner_size(1280.0, 860.0)
+        .min_inner_size(640.0, 480.0)
+        .data_directory(profile.to_path_buf())
+        .on_navigation(move |u| {
+            if u.origin() == allowed || u.as_str() == "about:blank" {
+                return true;
+            }
+            if matches!(u.scheme(), "http" | "https" | "mailto" | "tel") {
+                let _ = open::that_detached(u.as_str());
+            }
+            false
+        })
+        .build()
+        .map_err(|e| AppError::Other(format!("Не удалось открыть окно сайта: {e}")))?;
+    Ok(())
+}
