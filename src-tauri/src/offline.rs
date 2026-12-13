@@ -104,6 +104,9 @@ pub struct Item {
     pub error: Option<String>,
     #[serde(default)]
     pub attempts: u32,
+    /// Перед сетью попытка фиксируется на диске. Принимаем и маркер из 0.49.27.
+    #[serde(default, alias = "moveInFlight")]
+    pub in_flight: bool,
 }
 
 /// Действие, которое не удалось выполнить после подключения.
@@ -122,17 +125,16 @@ pub struct Conflict {
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Queue {
-    #[serde(default)]
     pub next: u64,
-    #[serde(default)]
     pub items: Vec<Item>,
-    #[serde(default)]
     pub conflicts: Vec<Conflict>,
 }
 
 /// Сколько действий хранится (защита от бесконечного роста без связи).
 pub const MAX_ITEMS: usize = 5000;
 const MAX_CONFLICTS: usize = 200;
+// Числа IPC должны точно представляться в JavaScript.
+const MAX_ID: u64 = (1_u64 << 53) - 1;
 /// Сервер отвечает ошибкой на действие — после стольких попыток оно уходит в конфликты.
 pub const MAX_ATTEMPTS: u32 = 3;
 pub const BLOB: &str = "queue.bin";
@@ -142,12 +144,104 @@ fn now() -> String {
 }
 
 impl Queue {
-    pub fn from_bytes(raw: Option<Vec<u8>>) -> Queue {
-        raw.and_then(|r| serde_json::from_slice(&r).ok()).unwrap_or_default()
+    /// Отсутствие файла обрабатывает хранилище. Любая ошибка здесь запрещает запись.
+    pub fn from_bytes(raw: &[u8]) -> Result<Self> {
+        let q: Self = serde_json::from_slice(raw)
+            .map_err(|_| AppError::Other("Не удалось разобрать очередь. Файл сохранён без изменений.".into()))?;
+        let mut ids = std::collections::HashSet::new();
+        if q.items.len() > MAX_ITEMS || q.next > MAX_ID
+            || q.items.iter().skip(1).any(|i| i.in_flight)
+            || q.items.iter().any(|i| i.attempts >= MAX_ATTEMPTS)
+            || q.items.iter().map(|i| i.id).chain(q.conflicts.iter().map(|c| c.id))
+                .any(|id| id == 0 || id > q.next || !ids.insert(id))
+        {
+            return Err(AppError::Other("Нарушена структура очереди. Исходный файл сохранён.".into()));
+        }
+        Ok(q)
     }
 
-    pub fn to_bytes(&self) -> Vec<u8> {
-        serde_json::to_vec(self).unwrap_or_default()
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        if self.next > MAX_ID {
+            return Err(AppError::Other("Исчерпаны номера действий в очереди.".into()));
+        }
+        serde_json::to_vec(self).map_err(|_| AppError::Other("Не удалось сохранить очередь.".into()))
+    }
+
+    /// Только владелец блокировки выполнения может считать старый маркер следом аварии.
+    pub fn prepare_replay(&mut self) -> Option<Item> {
+        if self.items.first().is_some_and(|i| i.in_flight) {
+            let item = self.items.remove(0);
+            let reason = match &item.op {
+                Op::Send { .. } => "Отправка прервалась. Перед повтором проверьте доставку и «Отправленные».",
+                Op::Schedule { .. } => "Запись отложенного письма прервалась. Проверьте черновики и запланированные письма.",
+                _ => "Результат операции неизвестен. Проверьте папки на сервере. Автоматический повтор остановлен.",
+            };
+            self.uncertain(item, reason.to_string());
+        }
+        let item = self.items.first_mut()?;
+        item.in_flight = matches!(item.op, Op::Move { .. } | Op::Delete { .. } | Op::Send { .. } | Op::Schedule { .. });
+        Some(item.clone())
+    }
+
+    fn uncertain(&mut self, item: Item, reason: String) {
+        let what = item.op.describe();
+        let retry = item.op.is_send().then_some(item.op);
+        self.conflict(what, reason, retry);
+    }
+
+    /// Применяем ответ только к той же голове. true — приостановить выполнение.
+    pub fn complete(&mut self, id: u64, result: Result<Option<String>>) -> Result<bool> {
+        if self.items.first().map(|i| i.id) != Some(id) {
+            return Err(AppError::Other("Очередь изменилась во время выполнения.".into()));
+        }
+        let mut item = self.items.remove(0);
+        match result {
+            Ok(None) => {}
+            Ok(Some(reason)) => self.conflict(item.op.describe(), reason, None),
+            Err(e @ (AppError::MoveUncertain(_) | AppError::DeliveryUnknown(_))) => {
+                self.uncertain(item, e.to_string());
+            }
+            Err(e @ (AppError::ConnectionLost | AppError::Timeout)) if item.in_flight => {
+                self.uncertain(item, format!("{e}. Результат неизвестен. Проверьте сервер перед повтором."));
+                return Ok(true);
+            }
+            Err(e) if e.is_offline() => {
+                // Сервер был недоступен ещё до передачи либо операция идемпотентна.
+                item.in_flight = false;
+                self.items.insert(0, item);
+                return Ok(true);
+            }
+            Err(e) => {
+                item.in_flight = false;
+                item.attempts += 1;
+                if item.op.is_send() || item.attempts >= MAX_ATTEMPTS {
+                    self.uncertain(item, format!("Операция не подтверждена. {e}"));
+                } else {
+                    item.error = Some(e.to_string());
+                    self.items.insert(0, item);
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Ручной повтор и удаление конфликта составляют одну транзакцию.
+    pub fn resolve_action(&mut self, id: u64, retry: bool) -> Result<bool> {
+        if let Some(pos) = self.conflicts.iter().position(|c| c.id == id) {
+            if retry {
+                let op = self.conflicts[pos].retry.clone()
+                    .ok_or_else(|| AppError::Other("Для этого действия повтор недоступен.".into()))?;
+                self.push(op)?;
+            }
+            self.conflicts.remove(pos);
+            return Ok(retry);
+        }
+        if retry || self.items.iter().any(|i| i.id == id && i.in_flight) {
+            return Err(AppError::Other("Нельзя изменить начатое действие. Обновите очередь.".into()));
+        }
+        self.items.retain(|i| i.id != id);
+        Ok(false)
     }
 
     pub fn push(&mut self, op: Op) -> Result<u64> {
@@ -155,7 +249,7 @@ impl Queue {
             return Err(AppError::Other("Очередь действий без сети переполнена — подключитесь к серверу".into()));
         }
         self.next += 1;
-        self.items.push(Item { id: self.next, created: now(), op, error: None, attempts: 0 });
+        self.items.push(Item { id: self.next, created: now(), op, error: None, attempts: 0, in_flight: false });
         Ok(self.next)
     }
 
@@ -163,8 +257,10 @@ impl Queue {
         self.next += 1;
         self.conflicts.push(Conflict { id: self.next, when: now(), what, reason, retry });
         if self.conflicts.len() > MAX_CONFLICTS {
-            let extra = self.conflicts.len() - MAX_CONFLICTS;
-            self.conflicts.drain(..extra);
+            // Не вытесняем единственную копию исходящего письма из-за лимита журнала.
+            if let Some(pos) = self.conflicts.iter().position(|c| c.retry.is_none()) {
+                self.conflicts.remove(pos);
+            }
         }
     }
 
@@ -178,6 +274,7 @@ pub struct ItemView {
     pub created: String,
     pub what: String,
     pub send: bool,
+    pub in_flight: bool,
     pub error: Option<String>,
 }
 
@@ -202,6 +299,7 @@ pub struct Status {
     pub available: bool,
     pub offline_since: Option<String>,
     pub last_error: Option<String>,
+    pub queue_error: Option<String>,
     pub items: Vec<ItemView>,
     pub conflicts: Vec<ConflictView>,
 }
@@ -209,7 +307,7 @@ pub struct Status {
 impl Queue {
     pub fn views(&self) -> (Vec<ItemView>, Vec<ConflictView>) {
         (
-            self.items.iter().map(|i| ItemView { id: i.id, created: i.created.clone(), what: i.op.describe(), send: i.op.is_send(), error: i.error.clone() }).collect(),
+            self.items.iter().map(|i| ItemView { id: i.id, created: i.created.clone(), what: i.op.describe(), send: i.op.is_send(), in_flight: i.in_flight, error: i.error.clone() }).collect(),
             self.conflicts.iter().rev().map(|c| ConflictView { id: c.id, when: c.when.clone(), what: c.what.clone(), reason: c.reason.clone(), can_retry: c.retry.is_some() }).collect(),
         )
     }
@@ -264,7 +362,7 @@ mod tests {
         let id = q.push(Op::Flag { folder: "INBOX".into(), targets: vec![Target { uid: 5, msg_id: Some("<a@b>".into()), validity: None }], flag: "seen".into(), value: true }).unwrap();
         q.push(Op::Send { raw: encode(b"Subject: x\r\n\r\nbody"), subject: "Отчёт".into(), to: vec!["a@b.ru".into()] }).unwrap();
         q.conflict("Переместить".into(), "письма нет".into(), None);
-        let back = Queue::from_bytes(Some(q.to_bytes()));
+        let back = Queue::from_bytes(&q.to_bytes().unwrap()).unwrap();
         assert_eq!(back, q);
         assert_eq!(back.items[0].id, id);
         assert_eq!(back.items.iter().filter(|i| i.op.is_send()).count(), 1);
@@ -274,8 +372,8 @@ mod tests {
         assert!(items[1].send && !items[0].send);
         assert_eq!(conflicts.len(), 1);
         assert_eq!(decode(&encode(b"\x00\xff")).unwrap(), b"\x00\xff");
-        assert_eq!(Queue::from_bytes(Some(b"garbage".to_vec())), Queue::default());
-        assert_eq!(Queue::from_bytes(None), Queue::default());
+        assert!(Queue::from_bytes(b"garbage").is_err());
+        assert!(Queue::from_bytes(b"{}").is_err());
 
         let mut full = Queue::default();
         for _ in 0..MAX_ITEMS {
@@ -323,5 +421,44 @@ mod tests {
         // без Message-ID — только по UID
         let bare = Target { uid: 3, msg_id: None, validity: None };
         assert_eq!(resolve(&bare, &[(3, Some("q@w".into()))], None, None), Some(3));
+    }
+}
+
+#[cfg(test)]
+mod move_replay_tests {
+    use super::*;
+
+    #[test]
+    fn interrupted_move_is_not_replayed_after_restart() {
+        for op in [
+            Op::Move { folder: "INBOX".into(), targets: vec![], target: "Archive".into() },
+            Op::Delete { folder: "INBOX".into(), targets: vec![], trash: Some("Trash".into()) },
+        ] {
+            let mut queue = Queue::default();
+            let id = queue.push(op).unwrap();
+            let later = queue.push(Op::Delete { folder: "Trash".into(), targets: vec![], trash: None }).unwrap();
+            assert_eq!(queue.prepare_replay().unwrap().id, id);
+            let mut restored = Queue::from_bytes(&queue.to_bytes().unwrap()).unwrap();
+            let next = restored.prepare_replay().unwrap();
+            assert_eq!(next.id, later);
+            assert!(next.in_flight);
+            assert_eq!(restored.conflicts.len(), 1);
+            assert!(restored.conflicts[0].retry.is_none());
+        }
+    }
+
+    #[test]
+    fn accepts_missing_and_legacy_move_markers() {
+        let mut queue = Queue::default();
+        queue.push(Op::Move { folder: "INBOX".into(), targets: vec![], target: "Archive".into() }).unwrap();
+        let mut old = serde_json::to_value(queue).unwrap();
+        old["items"][0].as_object_mut().unwrap().remove("inFlight");
+        let mut restored: Queue = serde_json::from_value(old.clone()).unwrap();
+        assert!(restored.prepare_replay().unwrap().in_flight);
+        assert!(restored.conflicts.is_empty());
+        old["items"][0]["moveInFlight"] = true.into();
+        let mut interrupted: Queue = serde_json::from_value(old).unwrap();
+        assert!(interrupted.prepare_replay().is_none());
+        assert_eq!(interrupted.conflicts.len(), 1);
     }
 }

@@ -128,54 +128,54 @@ pub async fn set_offline_days(app: AppHandle, state: State<'_, AppState>, days: 
 #[tauri::command]
 pub async fn clear_offline(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
     let ctx = state.ctx().await?;
-    if local(&ctx).await.is_some() {
-        let n = with_queue(&ctx, |q| q.items.len()).await.unwrap_or(0);
-        if n > 0 {
-            return Err(AppError::Other(format!("В очереди без сети {n} действий или писем — дождитесь подключения или уберите их из очереди, затем очистите хранилище")));
-        }
-    }
+    let _one = ctx.replaying.try_lock().map_err(|_| AppError::Other("Дождитесь выполнения очереди.".into()))?;
+    let mut error = ctx.queue_error.lock().await;
+    let st = local(&ctx).await.ok_or_else(|| AppError::Other("Невозможно проверить очередь. Очистка отменена.".into()))?;
+    let guards = tokio::task::spawn_blocking(move || st.queue_clear_guards())
+        .await.map_err(|e| AppError::Other(e.to_string()))??;
     close_store(&ctx).await;
     let root = host::data_dir(&app)?;
     let account = ctx.key.clone();
     tokio::task::spawn_blocking(move || store::wipe(&root, &account)).await.map_err(|e| AppError::Other(e.to_string()))??;
     open_store(&app, &ctx).await;
+    *error = None;
+    drop(guards);
     Ok(())
 }
 
 /// Текст, который видит пользователь, когда письмо ушло в очередь исходящих.
 pub(crate) const QUEUED_SEND: &str = "Нет связи с почтовым сервером — письмо в очереди исходящих и уйдёт, как только связь появится.";
 
-/// Очередь учётной записи: из хранилища на компьютере при первом обращении.
-/// Без хранилища (выключено администратором) очереди нет.
-pub(crate) async fn with_queue<R>(ctx: &AccountCtx, f: impl FnOnce(&mut offline::Queue) -> R) -> Result<R> {
-    let st = local(ctx).await.ok_or_else(|| AppError::Other("Нет связи с почтовым сервером, а хранение писем на компьютере выключено — действие не выполнено".into()))?;
-    let mut guard = ctx.queue.lock().await;
-    if guard.is_none() {
-        let st2 = st.clone();
-        let raw = tokio::task::spawn_blocking(move || st2.load_blob(offline::BLOB)).await.map_err(|e| AppError::Other(e.to_string()))?;
-        *guard = Some(offline::Queue::from_bytes(raw));
+/// Операция чтения или записи выполняется целиком на блокирующем потоке.
+async fn queue_io<R: Send + 'static>(
+    ctx: &AccountCtx, st: Arc<store::Store>, write: bool,
+    f: impl FnOnce(&store::Store) -> Result<R> + Send + 'static,
+) -> Result<R> {
+    let mut last = ctx.queue_error.lock().await;
+    if ctx.is_closed() || st.is_closed() { return Err(AppError::NotLoggedIn); }
+    let result = tokio::task::spawn_blocking(move || f(&st))
+        .await.map_err(|e| AppError::Other(e.to_string())).and_then(|r| r);
+    if write {
+        *last = result.as_ref().err().map(ToString::to_string);
     }
-    let q = guard.as_mut().expect("loaded above");
-    let before = q.clone();
-    let out = f(q);
-    if *q != before {
-        let bytes = q.to_bytes();
-        tokio::task::spawn_blocking(move || st.save_blob(offline::BLOB, &bytes)).await.map_err(|e| AppError::Other(e.to_string()))??;
-    }
-    Ok(out)
+    result
 }
 
-/// В очереди есть невыполненные действия (новые тогда тоже идут в очередь — по порядку).
-pub(crate) async fn queue_busy(ctx: &AccountCtx) -> bool {
-    if local(ctx).await.is_none() {
-        return false;
-    }
-    with_queue(ctx, |q| !q.items.is_empty()).await.unwrap_or(false)
+async fn edit_queue<R: Send + 'static>(
+    ctx: &AccountCtx, f: impl FnOnce(&mut offline::Queue) -> Result<R> + Send + 'static,
+) -> Result<R> {
+    let st = local(ctx).await.ok_or_else(|| AppError::Other("Хранилище недоступно. Действие не добавлено в очередь.".into()))?;
+    queue_io(ctx, st, true, move |s| s.queue_edit(f)).await
 }
 
-/// Действие сразу в очередь (без связи или пока очередь не выполнена).
-pub(crate) async fn queue_first(ctx: &AccountCtx) -> bool {
-    !ctx.online() || queue_busy(ctx).await
+pub(crate) async fn queue_busy(ctx: &AccountCtx) -> Result<bool> {
+    let Some(st) = local(ctx).await else { return Ok(false) };
+    queue_io(ctx, st, false, |s| s.queue_read(|q| !q.items.is_empty())).await
+}
+
+/// Ошибка чтения не означает, что предыдущих действий нет.
+pub(crate) async fn queue_first(ctx: &AccountCtx) -> Result<bool> {
+    Ok(!ctx.online() || queue_busy(ctx).await?)
 }
 
 /// Ошибка, после которой действие ставится в очередь, а не показывается.
@@ -190,7 +190,7 @@ pub(crate) async fn queue_on(ctx: &AccountCtx, e: &AppError) -> bool {
 }
 
 pub(crate) async fn enqueue(ctx: &Arc<AccountCtx>, op: Op) -> Result<()> {
-    with_queue(ctx, |q| q.push(op)).await??;
+    edit_queue(ctx, move |q| q.push(op)).await?;
     if ctx.online() {
         tauri::async_runtime::spawn(replay(ctx.clone()));
     }
@@ -242,7 +242,7 @@ pub(crate) async fn deliver_or_queue(ctx: &Arc<AccountCtx>, raw: &[u8]) -> Resul
         enqueue(&ctx, Op::Send { raw: offline::encode(&raw), subject, to }).await?;
         Ok(SendResult { saved_to: None, warning: Some(QUEUED_SEND.to_string()), queued: true })
     };
-    if queue_first(ctx).await && local(ctx).await.is_some() {
+    if queue_first(ctx).await? && local(ctx).await.is_some() {
         return queue(ctx.clone(), raw.to_vec()).await;
     }
     match deliver(ctx, raw, None).await {
@@ -295,23 +295,25 @@ pub(crate) async fn run_op(ctx: &Arc<AccountCtx>, op: &Op) -> Result<Option<Stri
         Op::Move { folder, targets, target } => {
             let found = with_ctx!(ctx, c => imap::locate(c, folder, targets))?;
             let uids: Vec<u32> = found.iter().flatten().copied().collect();
+            // Никаких запросов после успешного MOVE: ошибка проверки не должна повторять COPY.
+            let missing: Vec<Target> = targets.iter().zip(&found).filter(|(_, f)| f.is_none())
+                .map(|(t, _)| Target { uid: 0, msg_id: t.msg_id.clone(), validity: None }).collect();
+            let lost = if missing.is_empty() {
+                0
+            } else {
+                let there = with_ctx!(ctx, c => imap::locate(c, target, &missing))?;
+                there.iter().filter(|f| f.is_none()).count()
+            };
             if !uids.is_empty() {
-                with_ctx!(ctx, c => imap::move_messages(c, folder, &uids, target))?;
+                with_ctx!(single ctx, c => imap::move_messages(c, folder, &uids, target))?;
             }
-            // Чего нет на месте — уже в нужной папке? Тогда перемещать нечего.
-            let missing: Vec<Target> = targets.iter().zip(&found).filter(|(_, f)| f.is_none()).map(|(t, _)| Target { uid: 0, msg_id: t.msg_id.clone(), validity: None }).collect();
-            if missing.is_empty() {
-                return Ok(None);
-            }
-            let there = with_ctx!(ctx, c => imap::locate(c, target, &missing))?;
-            let lost = there.iter().filter(|f| f.is_none()).count();
             Ok((lost > 0).then(|| gone(lost, folder)))
         }
         Op::Delete { folder, targets, trash } => {
             let found = with_ctx!(ctx, c => imap::locate(c, folder, targets))?;
             let uids: Vec<u32> = found.iter().flatten().copied().collect();
             if !uids.is_empty() {
-                with_ctx!(ctx, c => imap::delete_messages(c, folder, &uids, trash.as_deref()))?;
+                with_ctx!(single ctx, c => imap::delete_messages(c, folder, &uids, trash.as_deref()))?;
             }
             // Письма уже нет — удалять нечего.
             Ok(None)
@@ -330,7 +332,7 @@ pub(crate) async fn run_op(ctx: &Arc<AccountCtx>, op: &Op) -> Result<Option<Stri
         }
         Op::Schedule { raw, .. } => {
             let raw = offline::decode(raw)?;
-            with_ctx!(once ctx, c => imap::append_draft(c, &raw))?;
+            with_ctx!(single ctx, c => imap::append_draft(c, &raw))?;
             Ok(None)
         }
     }
@@ -340,64 +342,39 @@ pub(crate) async fn run_op(ctx: &Arc<AccountCtx>, op: &Op) -> Result<Option<Stri
 /// планировщик после подключения.
 pub(crate) async fn replay(ctx: Arc<AccountCtx>) {
     let Ok(_one) = ctx.replaying.try_lock() else { return };
-    ctx.replay_active.store(true, Ordering::SeqCst);
-    loop {
-        if ctx.is_closed() || !ctx.online() {
-            break;
+    let Some(st) = local(&ctx).await else { return };
+    let _executor = match queue_io(&ctx, st.clone(), false, |s| s.queue_executor()).await {
+        Ok(lock) => lock,
+        Err(e) => {
+            *ctx.queue_error.lock().await = Some(e.to_string());
+            return;
         }
-        let Ok(Some(item)) = with_queue(&ctx, |q| q.items.first().cloned()).await else { break };
-        let what = item.op.describe();
-        let result = run_op(&ctx, &item.op).await;
-        let stop = match result {
-            Ok(conflict) => {
-                let _ = with_queue(&ctx, |q| {
-                    q.items.retain(|i| i.id != item.id);
-                    if let Some(reason) = conflict {
-                        q.conflict(what.clone(), reason, None);
-                    }
-                })
-                .await;
-                false
-            }
-            Err(e) if e.is_offline() && !matches!(e, AppError::Timeout) => {
-                ctx.went_offline(&e);
-                true
-            }
-            // Письмо могло уйти: само не повторяем — решает пользователь.
-            Err(AppError::DeliveryUnknown(m)) => {
-                let _ = with_queue(&ctx, |q| {
-                    q.items.retain(|i| i.id != item.id);
-                    q.conflict(what.clone(), format!("связь оборвалась во время отправки — неизвестно, ушло ли письмо ({m})"), Some(item.op.clone()));
-                })
-                .await;
-                false
-            }
-            Err(e) => {
-                // Сервер ответил ошибкой: несколько попыток, затем — в конфликты.
-                let text = e.to_string();
-                let gave_up = with_queue(&ctx, |q| {
-                    let Some(i) = q.items.iter_mut().find(|i| i.id == item.id) else { return false };
-                    i.attempts += 1;
-                    i.error = Some(text.clone());
-                    if i.attempts < offline::MAX_ATTEMPTS {
-                        return false;
-                    }
-                    let op = i.op.clone();
-                    q.items.retain(|x| x.id != item.id);
-                    let retry = op.is_send().then_some(op);
-                    q.conflict(what.clone(), format!("сервер не выполнил: {text}"), retry);
-                    true
-                })
-                .await
-                .unwrap_or(false);
-                !gave_up
-            }
-        };
-        if stop {
-            break;
-        }
+    };
+    struct Active<'a>(&'a AccountCtx);
+    impl Drop for Active<'_> {
+        fn drop(&mut self) { self.0.replay_active.store(false, Ordering::SeqCst); }
     }
-    ctx.replay_active.store(false, Ordering::SeqCst);
+    ctx.replay_active.store(true, Ordering::SeqCst);
+    let _active = Active(&ctx);
+    while !ctx.is_closed() && ctx.online() && !st.is_closed() {
+        let item = match queue_io(&ctx, st.clone(), true, |s| s.queue_prepare()).await {
+            Ok(Some(item)) => item,
+            Ok(None) => break,
+            Err(_) => break, // Ошибка доступна в статусе. В сеть ничего не отправлено.
+        };
+        if ctx.is_closed() || st.is_closed() { break; }
+        let result = run_op(&ctx, &item.op).await;
+        if let Err(e) = &result {
+            if e.is_offline() && !matches!(e, AppError::Timeout) { ctx.went_offline(e); }
+        }
+        let id = item.id;
+        let done = queue_io(&ctx, st.clone(), true, move |s| {
+            s.queue_edit(|q| q.complete(id, result))
+        }).await;
+        // Не продолжаем после ошибки фиксации. Незавершённый маркер
+        // обрабатывается при следующем запуске под блокировкой исполнителя.
+        if !matches!(done, Ok(false)) { break; }
+    }
 }
 
 /// Подключиться снова (планировщик без связи, кнопка «Проверить связь»).
@@ -427,8 +404,16 @@ pub(crate) async fn try_reconnect(ctx: &Arc<AccountCtx>) -> bool {
 }
 
 pub(crate) async fn offline_status_of(ctx: &AccountCtx) -> offline::Status {
-    let available = local(ctx).await.is_some();
-    let (items, conflicts) = if available { with_queue(ctx, |q| q.views()).await.unwrap_or_default() } else { Default::default() };
+    let st = local(ctx).await;
+    let available = st.is_some();
+    let (items, conflicts, queue_error) = if let Some(st) = st {
+        match queue_io(ctx, st, false, |s| s.queue_read(offline::Queue::views)).await {
+            Ok((items, conflicts)) => (items, conflicts, ctx.queue_error.lock().await.clone()),
+            Err(e) => (Vec::new(), Vec::new(), Some(e.to_string())),
+        }
+    } else {
+        (Vec::new(), Vec::new(), ctx.store_error.lock().await.clone())
+    };
     let info = ctx.offline_info.lock().unwrap_or_else(|p| p.into_inner()).clone();
     offline::Status {
         online: ctx.online(),
@@ -436,6 +421,7 @@ pub(crate) async fn offline_status_of(ctx: &AccountCtx) -> offline::Status {
         available,
         offline_since: info.as_ref().map(|(s, _)| s.clone()),
         last_error: info.map(|(_, e)| e),
+        queue_error,
         items,
         conflicts,
     }
@@ -465,17 +451,9 @@ pub async fn offline_check(state: State<'_, AppState>) -> Result<offline::Status
 #[tauri::command]
 pub async fn offline_resolve(state: State<'_, AppState>, id: u64, retry: Option<bool>) -> Result<offline::Status> {
     let ctx = state.ctx().await?;
-    let again = with_queue(&ctx, |q| {
-        if let Some(pos) = q.conflicts.iter().position(|c| c.id == id) {
-            let c = q.conflicts.remove(pos);
-            return if retry == Some(true) { c.retry } else { None };
-        }
-        q.items.retain(|i| i.id != id);
-        None
-    })
-    .await?;
-    if let Some(op) = again {
-        enqueue(&ctx, op).await?;
+    let again = edit_queue(&ctx, move |q| q.resolve_action(id, retry == Some(true))).await?;
+    if again && ctx.online() {
+        tauri::async_runtime::spawn(replay(ctx.clone()));
     }
     Ok(offline_status_of(&ctx).await)
 }

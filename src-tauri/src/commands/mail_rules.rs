@@ -47,7 +47,7 @@ pub(crate) async fn process_rules(app: &AppHandle, ctx: &AccountCtx, t: &mut Rul
                 .filter(|r| r.is_active() && set.ext.contains_key(&r.name))
                 .collect()
         };
-        t.folders = with_ctx!(ctx, c => imap::list_folders(c))?.into_iter().map(|f| (f.path, f.id)).collect();
+        t.folders = with_ctx!(ctx, c => imap::folder_tree(c))?.into_iter().map(|f| (f.path, f.id)).collect();
         t.folders_at = Some(std::time::Instant::now());
         t.loaded_at = Some(std::time::Instant::now());
         t.version = version;
@@ -56,7 +56,7 @@ pub(crate) async fn process_rules(app: &AppHandle, ctx: &AccountCtx, t: &mut Rul
     // Папку из правила создали после загрузки списка — перечитать его (не чаще раза в 10 с).
     let missing = t.server.iter().chain(program.iter()).filter_map(target_of).any(|p| !t.folders.contains_key(&p));
     if missing && t.folders_at.is_none_or(|at| at.elapsed() > Duration::from_secs(10)) {
-        t.folders = with_ctx!(ctx, c => imap::list_folders(c))?.into_iter().map(|f| (f.path, f.id)).collect();
+        t.folders = with_ctx!(ctx, c => imap::folder_tree(c))?.into_iter().map(|f| (f.path, f.id)).collect();
         t.folders_at = Some(std::time::Instant::now());
     }
     let folder_id = |path: &str| t.folders.get(path).cloned().unwrap_or_else(|| path.to_string());
@@ -137,6 +137,10 @@ pub(crate) async fn run_rule_actions(app: &AppHandle, ctx: &AccountCtx, rule: &s
         if target != m.folder {
             match rule_move(ctx, &m.folder, m.uid, &target).await {
                 Ok(()) => return true,
+                Err(e @ AppError::MoveUncertain(_)) => {
+                    log::warn!("rule «{rule}», move: {e}");
+                    return true; // Не пробуем следующее правило переноса для этого UID.
+                }
                 Err(e) => log::warn!("rule «{rule}», move: {e}"),
             }
         }
@@ -308,7 +312,7 @@ pub async fn set_keywords(state: State<'_, AppState>, folder: String, uids: Vec<
     if !imap::valid_keyword(&keyword) {
         return Err(AppError::Other("Недопустимое имя метки".into()));
     }
-    let queued = queue_first(&ctx).await || match with_ctx!(ctx, c => imap::set_keyword(c, &folder, &uids, &keyword, value)) {
+    let queued = queue_first(&ctx).await? || match with_ctx!(ctx, c => imap::set_keyword(c, &folder, &uids, &keyword, value)) {
         Ok(()) => false,
         Err(e) if queue_on(&ctx, &e).await => true,
         Err(e) => return Err(e),
@@ -339,7 +343,7 @@ pub async fn set_due(state: State<'_, AppState>, folder: String, uid: u32, due: 
         Some(d) => Some(chrono::DateTime::parse_from_rfc3339(&d).map_err(|_| AppError::Other("Некорректная дата".into()))?.with_timezone(&chrono::Utc)),
         None => None,
     };
-    let queued = queue_first(&ctx).await || match with_ctx!(ctx, c => imap::set_due(c, &folder, uid, due)) {
+    let queued = queue_first(&ctx).await? || match with_ctx!(ctx, c => imap::set_due(c, &folder, uid, due)) {
         Ok(()) => false,
         Err(e) if queue_on(&ctx, &e).await => true,
         Err(e) => return Err(e),
@@ -366,7 +370,7 @@ pub async fn due_list(state: State<'_, AppState>) -> Result<Vec<imap::MessageSum
     let ctx = state.ctx().await?;
     let creds = ctx.creds.clone();
     let mut conn = imap::connect(&creds).await?;
-    let folders = imap::list_folders(&mut conn).await?;
+    let folders = imap::folder_tree(&mut conn).await?;
     let mut out = Vec::new();
     for f in folders.iter().filter(|f| f.selectable && !imap::is_shared(f) && !matches!(f.role, imap::FolderRole::Trash | imap::FolderRole::Junk)) {
         match imap::due_in(&mut conn, &f.id).await {

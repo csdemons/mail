@@ -711,18 +711,7 @@ export interface CounterpartyTimeline {
   errors: string[]
 }
 
-/** Работа без сети: связь и очередь действий (см. offline.rs). */
-export interface QueueItem { id: number; created: string; what: string; send: boolean; error: string | null }
-export interface QueueConflict { id: number; when: string; what: string; reason: string; canRetry: boolean }
-export interface ConnectionStatus {
-  online: boolean
-  syncing: boolean
-  available: boolean
-  offlineSince: string | null
-  lastError: string | null
-  items: QueueItem[]
-  conflicts: QueueConflict[]
-}
+export type { QueueItem, QueueConflict, ConnectionStatus } from './queueTypes'
 
 /** Файл календаря (.ics) из письма. */
 export interface IcsEvent { uid: string; title: string; start: string; end: string; allDay: boolean; location: string | null; recurring: boolean }

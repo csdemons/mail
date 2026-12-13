@@ -8,6 +8,9 @@
 //! свой для каждой учётной записи, права 0700. «Выйти и забыть пароль» удаляет
 //! и каталог, и ключ.
 
+#[path = "queue_file.rs"]
+mod queue_file;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -222,6 +225,11 @@ fn sweep_orphans(parent: &Path) {
         let name = e.file_name().to_string_lossy().to_string();
         let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|d| d.as_secs() > 7 * 86_400);
         if name.contains(".nokey-") && old {
+            // Отложенный старой версией профиль может содержать единственную копию исходящих.
+            if [crate::offline::BLOB, "queue.pending", "queue.tmp"].iter()
+                .any(|file| e.path().join(file).try_exists().unwrap_or(true)) {
+                continue;
+            }
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
@@ -237,6 +245,10 @@ impl Store {
         let key = match load_key(account)? {
             Key::Found(k) => k,
             Key::Missing => {
+                if dir.join(crate::offline::BLOB).try_exists()? || dir.join("queue.pending").try_exists()?
+                    || dir.join("queue.tmp").try_exists()? {
+                    return Err(AppError::Other("Нет ключа для очереди. Восстановите доступ к системному хранилищу. Файлы сохранены.".into()));
+                }
                 // Ключа точно нет (удалён или профиль перенесён): старый архив без него
                 // не расшифровать. Не удаляем сразу — откладываем, через неделю он уйдёт сам.
                 if dir.exists() {
@@ -291,7 +303,7 @@ impl Store {
         std::fs::write(&tmp, out).and_then(|_| std::fs::rename(&tmp, &path)).map_err(|e| AppError::Other(e.to_string()))
     }
 
-    /// Служебный файл (очередь действий без сети) — шифруется, как и письма.
+    /// Служебный файл восстановления черновика — шифруется, как и письма.
     pub fn load_blob(&self, name: &str) -> Option<Vec<u8>> {
         self.read_file(name)
     }
@@ -838,7 +850,7 @@ mod tests {
         }
     }
 
-    fn store_in(dir: &Path, days: u32) -> Store {
+    pub(super) fn store_in(dir: &Path, days: u32) -> Store {
         let key = [7u8; 32];
         create_private_dir(&dir.join("raw")).unwrap();
         Store {

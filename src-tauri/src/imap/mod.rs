@@ -2,24 +2,24 @@
 //!
 //! Разделён по задачам: `connect` — TLS и вход, `folders` — папки и роли, `content` —
 //! разбор письма и вложения, `messages` — списки и идентификаторы, `sending` — отправка,
-//! черновики, отложенные и шаблоны, `diagnostics` — отчёт о сервере.
+//! черновики, отложенные и шаблоны, `transfer` — перенос и видимость писем, `diagnostics` — отчёт о сервере.
 
 mod prelude;
 mod connect;
 mod folders;
 mod content;
 mod messages;
+mod transfer;
 mod sending;
 mod diagnostics;
 
 pub use connect::*;
 pub use folders::*;
-pub(crate) use folders::{list_imap_folder_tree, shared_mailboxes};
+pub(crate) use folders::{folder_tree, list_imap_folder_tree, shared_mailboxes};
 pub use content::*;
 pub use messages::*;
 pub use sending::*;
 pub use diagnostics::*;
-pub(crate) use connect::{has_capability};
 pub(crate) use content::{addresses, attachment_names, has_attachment_part, repair_display_address};
 pub(crate) use messages::{summary_from};
 pub(crate) use sending::{uid_set};

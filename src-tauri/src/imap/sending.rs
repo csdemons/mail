@@ -98,7 +98,7 @@ pub async fn save_draft(conn: &mut Connection, raw: &[u8], key: &str, replace: O
         }
     }
     if !uids.is_empty() {
-        let _: Vec<Fetch> = conn.imap()?.uid_store(uid_set(&uids), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
+        transfer::mark_deleted(conn.imap()?, &uids).await?;
         expunge_uids(conn, &uids).await?;
     }
     if let Some((f, u)) = replace.filter(|(f, _)| *f != folder) {
@@ -126,7 +126,7 @@ pub async fn discard_draft(conn: &mut Connection, key: &str, replace: Option<(&s
     }
     if !uids.is_empty() {
         conn.ensure_selected(&folder).await?;
-        let _: Vec<Fetch> = conn.imap()?.uid_store(uid_set(&uids), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
+        transfer::mark_deleted(conn.imap()?, &uids).await?;
         expunge_uids(conn, &uids).await?;
     }
     Ok(())
@@ -239,6 +239,7 @@ pub async fn scheduled(conn: &mut Connection) -> Result<Vec<Scheduled>> {
     let now = chrono::Utc::now().timestamp();
     let mut out: Vec<Scheduled> = fetches
         .iter()
+        .filter(|f| transfer::visible(f))
         .filter_map(|f| {
             let uid = f.uid?;
             let msg = parser.parse_headers(f.header()?)?;
@@ -353,7 +354,7 @@ pub async fn remove_message(conn: &mut Connection, folder: &str, uid: u32) -> Re
         return Ok(Removed::Yes);
     }
     conn.ensure_selected(folder).await?;
-    let _: Vec<Fetch> = conn.imap()?.uid_store(uid.to_string(), "+FLAGS.SILENT (\\Deleted)").await?.try_collect().await?;
+    transfer::mark_deleted(conn.imap()?, &[uid]).await?;
     expunge_uids(conn, &[uid]).await
 }
 
@@ -442,6 +443,7 @@ pub async fn snoozed_due(conn: &mut Connection, folder: &str, now: chrono::DateT
     Ok(fetches
         .iter()
         .filter_map(|f| {
+            if !transfer::visible(f) { return None; }
             let until = f.flags().find_map(|x| match x {
                 Flag::Custom(k) => k.strip_prefix(SNOOZE_PREFIX).and_then(|s| chrono::NaiveDateTime::parse_from_str(s, "%Y%m%d%H%M").ok()),
                 _ => None,
@@ -565,13 +567,13 @@ fn expunge_plan(addressable: bool) -> Removed {
     if addressable { Removed::Yes } else { Removed::Deferred }
 }
 /// Умеет ли сервер удалять выборочно (UID EXPUNGE).
-async fn supports_uid_expunge(conn: &mut Connection) -> bool {
+fn supports_uid_expunge(caps: &[String]) -> bool {
     #[cfg(debug_assertions)]
     if std::env::var_os("RRCKI_E2E_NO_UIDPLUS").is_some() {
         return false;
     }
-    let uidplus = has_capability(conn, "UIDPLUS").await;
-    let rev2 = has_capability(conn, "IMAP4rev2").await;
+    let uidplus = connect::has_capability(caps, "UIDPLUS");
+    let rev2 = connect::has_capability(caps, "IMAP4rev2");
     addressable_expunge(uidplus, rev2)
 }
 
@@ -581,15 +583,17 @@ async fn supports_uid_expunge(conn: &mut Connection) -> bool {
 /// нельзя). Поэтому EXPUNGE не выполняется вовсе, письма остаются помеченными
 /// и верхний уровень получает `Removed::Deferred`, а не «удалено».
 async fn expunge_uids(conn: &mut Connection, uids: &[u32]) -> Result<Removed> {
-    let addressable = !uids.is_empty() && supports_uid_expunge(conn).await;
-    match expunge_plan(addressable) {
+    if uids.is_empty() {
+        return Ok(Removed::Deferred);
+    }
+    let caps = conn.capabilities().await?;
+    expunge_with_caps(conn, uids, &caps).await
+}
+
+async fn expunge_with_caps(conn: &mut Connection, uids: &[u32], caps: &[String]) -> Result<Removed> {
+    match expunge_plan(supports_uid_expunge(caps)) {
         Removed::Yes => {
-            let _: Vec<_> = conn
-                .imap()?
-                .uid_expunge(uid_set(uids))
-                .await?
-                .try_collect()
-                .await?;
+            transfer::expunge_selected(conn.imap()?, uids).await?;
             Ok(Removed::Yes)
         }
         Removed::Deferred => Ok(Removed::Deferred),
@@ -622,24 +626,19 @@ async fn move_messages_with_outcome(
         return Ok(Removed::Yes);
     }
 
-    let can_move = has_capability(conn, "MOVE").await;
+    let caps = conn.capabilities().await?;
+    let can_move = connect::has_capability(&caps, "MOVE") || connect::has_capability(&caps, "IMAP4rev2");
+    #[cfg(debug_assertions)]
+    let can_move = can_move && std::env::var_os("RRCKI_E2E_NO_MOVE").is_none();
     conn.ensure_selected(folder).await?;
 
-    let ids = uid_set(uids);
+    let connect::Backend::Imap(imap) = &mut conn.backend else { unreachable!("EWS handled above") };
+    transfer::transfer(imap, &mut conn.move_phase, uids, target, can_move).await?;
     if can_move {
-        conn.imap()?.uid_mv(ids, target).await?;
-        return Ok(Removed::Yes);
+        Ok(Removed::Yes)
+    } else {
+        expunge_with_caps(conn, uids, &caps).await
     }
-
-    conn.imap()?.uid_copy(&ids, target).await?;
-    let _: Vec<Fetch> = conn
-        .imap()?
-        .uid_store(&ids, "+FLAGS.SILENT (\\Deleted)")
-        .await?
-        .try_collect()
-        .await?;
-
-    expunge_uids(conn, uids).await
 }
 
 /// Перемещает письма в другую папку (UID MOVE, без него — COPY + удаление).
@@ -682,15 +681,10 @@ pub async fn delete_messages(
         });
     }
 
+    let caps = conn.capabilities().await?;
     conn.ensure_selected(folder).await?;
-    let _: Vec<Fetch> = conn
-        .imap()?
-        .uid_store(uid_set(uids), "+FLAGS.SILENT (\\Deleted)")
-        .await?
-        .try_collect()
-        .await?;
-
-    Ok(match expunge_uids(conn, uids).await? {
+    transfer::mark_deleted(conn.imap()?, uids).await?;
+    Ok(match expunge_with_caps(conn, uids, &caps).await? {
         Removed::Yes => PermanentlyDeleted,
         Removed::Deferred => MarkedForDeletion,
     })

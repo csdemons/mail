@@ -203,24 +203,30 @@ pub fn build_folder_tree(raw: Vec<RawFolder>) -> Vec<Folder> {
     out
 }
 
-pub async fn list_folders(conn: &mut Connection) -> Result<Vec<Folder>> {
+/// Поиск и правила используют только дерево. Не опрашиваем счётчики каждой папки.
+pub(crate) async fn folder_tree(conn: &mut Connection) -> Result<Vec<Folder>> {
     if let Some(e) = conn.ews() {
         return e.list_folders().await;
     }
-    let mut folders = list_imap_folder_tree(conn).await?;
+    list_imap_folder_tree(conn).await
+}
+
+pub async fn list_folders(conn: &mut Connection) -> Result<Vec<Folder>> {
+    let mut folders = folder_tree(conn).await?;
+    if conn.is_ews() {
+        return Ok(folders);
+    }
+    // EXAMINE меняет выбранную папку. Следующая запись должна заново выполнить SELECT.
+    conn.selected = None;
     for folder in folders.iter_mut().filter(|f| f.selectable) {
-        // STATUS не должен ронять весь список, если одна папка недоступна.
-        // Отказ сервера (NO/BAD) — просто нет счётчика. Любая другая ошибка
-        // (неразобранный ответ, обрыв) портит соединение: переподключаемся.
-        match conn.imap()?.status(&folder.id, "(MESSAGES UNSEEN)").await {
-            Ok(mb) => {
-                folder.total = mb.exists;
-                // RuPost иногда отдаёт мусорный UNSEEN (например, 4141792512 при 0 писем).
-                folder.unseen = mb.unseen.unwrap_or(0).min(mb.exists);
+        match transfer::visible_counts(conn.imap()?, &folder.id).await {
+            Ok((total, unseen)) => {
+                folder.total = total;
+                folder.unseen = unseen;
             }
             Err(async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_)) => {}
             Err(e) => {
-                log::warn!("STATUS {} failed: {e}", folder.id);
+                log::warn!("IMAP folder counts failed: {e}");
                 conn.reconnect().await?;
             }
         }
@@ -406,10 +412,11 @@ pub async fn templates(conn: &mut Connection) -> Result<Vec<Template>> {
     if uids.is_empty() {
         return Ok(Vec::new());
     }
-    let fetches: Vec<Fetch> = conn.imap()?.uid_fetch(uid_set(&uids[..uids.len().min(200)]), "(UID BODY.PEEK[])").await?.try_collect().await?;
+    let fetches: Vec<Fetch> = conn.imap()?.uid_fetch(uid_set(&uids[..uids.len().min(200)]), "(UID FLAGS BODY.PEEK[])").await?.try_collect().await?;
     let parser = MessageParser::default();
     let mut out: Vec<Template> = fetches
         .iter()
+        .filter(|f| transfer::visible(f))
         .filter_map(|f| {
             let msg = parser.parse(f.body()?)?;
             let html = msg.body_html(0).map(|h| crate::smtp::sanitize_html(&h));

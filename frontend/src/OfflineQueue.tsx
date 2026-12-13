@@ -51,6 +51,12 @@ export function OfflineBanner({ status, onOpen, onCheck, checking }: {
   if (!status) return null
   const n = status.items.length
   const c = status.conflicts.length
+  if (status.queueError) {
+    return <div className="offline-banner conflicts" role="alert">
+      <TriangleAlert size={16} /><span>Ошибка очереди. {status.queueError}</span>
+      <button className="text-button" onClick={onOpen}>Подробнее</button>
+    </div>
+  }
   if (status.online && n === 0 && c === 0) return null
   if (!status.online) {
     return <div className="offline-banner" role="status" aria-label="Работа без сети">
@@ -93,24 +99,33 @@ export function QueuePanel({ status, onStatus, onClose, onNotice }: {
           : <span className="queue-offline"><CloudOff size={15} /> Нет связи{status.offlineSince ? ` с ${fmt(status.offlineSince)}` : ''}{status.lastError ? ` — ${status.lastError}` : ''}</span>}
         <button className="secondary-button" disabled={busy} onClick={() => void run(() => api.offlineCheck())}><RefreshCw size={14} /> {status.online ? 'Выполнить сейчас' : 'Проверить связь'}</button>
       </div>
-      <h3>Ожидают подключения <span className="muted">{status.items.length}</span></h3>
-      {status.items.length === 0 && <div className="muted queue-empty">Очередь пуста.</div>}
+      {status.queueError && <p role="alert">Ошибка очереди. {status.queueError} До проверки результата не отправляйте письмо повторно.</p>}
+      <h3>Действия в очереди <span className="muted">{status.items.length}</span></h3>
+      {!status.queueError && status.items.length === 0 && <div className="muted queue-empty">Очередь пуста.</div>}
       <ul className="queue-list">
         {status.items.map((i) => <li key={i.id} className="queue-item" data-id={i.id}>
           {i.send ? <Send size={14} /> : <RotateCcw size={14} />}
-          <span className="queue-text">{i.what}<small className="muted">{fmt(i.created)}{i.error ? ` · ошибка: ${i.error}` : ''}</small></span>
-          <button className="icon-button" disabled={busy} title={i.send ? 'Не отправлять' : 'Не выполнять'} aria-label="Убрать из очереди"
+          <span className="queue-text">{i.what}<small className="muted">{fmt(i.created)}{i.inFlight ? ' · результат ещё не подтверждён' : ''}{i.error ? ` · ошибка: ${i.error}` : ''}</small></span>
+          <button className="icon-button" disabled={busy || i.inFlight || status.syncing} title={i.send ? 'Не отправлять' : 'Не выполнять'} aria-label="Убрать из очереди"
             onClick={() => { if (!i.send || window.confirm('Убрать письмо из очереди? Оно не будет отправлено.')) void run(() => api.offlineResolve(i.id), 'Убрано из очереди.') }}><Trash2 size={14} /></button>
         </li>)}
       </ul>
       {status.conflicts.length > 0 && <>
-        <h3>Не выполнено после подключения <span className="muted">{status.conflicts.length}</span></h3>
+        <h3>Требуют проверки <span className="muted">{status.conflicts.length}</span></h3>
         <ul className="queue-list">
           {status.conflicts.map((c) => <li key={c.id} className="queue-item conflict" data-id={c.id}>
             <TriangleAlert size={14} />
             <span className="queue-text">{c.what}<small>{c.reason}</small><small className="muted">{fmt(c.when)}</small></span>
-            {c.canRetry && <button className="secondary-button" disabled={busy} onClick={() => void run(() => api.offlineResolve(c.id, true), 'Письмо снова в очереди исходящих.')}>Отправить ещё раз</button>}
-            <button className="icon-button" disabled={busy} title="Скрыть" aria-label="Скрыть конфликт" onClick={() => void run(() => api.offlineResolve(c.id))}><X size={14} /></button>
+            {c.canRetry && <button className="secondary-button" disabled={busy} onClick={() => {
+              if (window.confirm('Письмо уже могло уйти или сохраниться в черновиках. Вы проверили результат и хотите повторить действие?')) {
+                void run(() => api.offlineResolve(c.id, true), 'Письмо снова в очереди.')
+              }
+            }}>Повторить</button>}
+            <button className="icon-button" disabled={busy} title="Удалить запись" aria-label="Удалить запись о конфликте" onClick={() => {
+              if (!c.canRetry || window.confirm('Удалить из очереди сохранённую копию письма? Восстановить её из очереди будет нельзя.')) {
+                void run(() => api.offlineResolve(c.id))
+              }
+            }}><X size={14} /></button>
           </li>)}
         </ul>
       </>}
