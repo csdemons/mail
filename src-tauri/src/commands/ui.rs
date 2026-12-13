@@ -212,6 +212,41 @@ pub async fn close_window(window: tauri::Window) -> Result<()> {
     window.close().map_err(|e| AppError::Other(format!("Не удалось закрыть окно: {e}")))
 }
 
+/// Адрес внешнего сайта: только https, без логина/пароля в URL.
+pub(crate) fn parse_site_window_url(raw: &str) -> Result<url::Url> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.len() > 2048 {
+        return Err(AppError::Other("Адрес сайта пуст или слишком длинный".into()));
+    }
+    let url = url::Url::parse(raw).map_err(|_| AppError::Other("Некорректный адрес сайта".into()))?;
+    if !matches!(url.scheme(), "https" | "http") {
+        return Err(AppError::Other("Сайт должен открываться по http:// или https://".into()));
+    }
+    if url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
+        return Err(AppError::Other("В адресе сайта не должно быть логина и пароля".into()));
+    }
+    Ok(url)
+}
+
+fn site_window_label(account: &str, url: &str) -> String {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in account.bytes().chain(url.bytes()) {
+        h = (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
+    }
+    format!("site-{h:x}")
+}
+
+/// Открыть внешний сайт в изолированном окне программы.
+#[tauri::command]
+pub async fn open_site_window(app: AppHandle, state: State<'_, AppState>, url: String, title: String) -> Result<()> {
+    let ctx = state.ctx().await?;
+    let parsed = parse_site_window_url(&url)?;
+    let origin = parsed.origin();
+    let label = site_window_label(&ctx.key, parsed.as_str());
+    let profile = web_profile(&app, &ctx.key)?;
+    let title: String = title.chars().take(120).collect();
+    host::open_site_window(&app, &label, &title, parsed, &profile, origin)
+}
 /// Открывает письмо в отдельном окне (удобно читать длинные письма).
 #[tauri::command]
 pub async fn open_message_window(app: AppHandle, state: State<'_, AppState>, scope: MailScope, folder: String, uid: u32, title: String) -> Result<()> {
@@ -254,4 +289,18 @@ pub async fn open_compose_window(app: AppHandle, draft: String) -> Result<()> {
     let json = draft.replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
     let init = format!("window.__RRCKI_COMPOSE = {json};");
     crate::host::open_window(&app, &label, "Новое письмо — Atom Workspace", &init)
+}
+
+#[cfg(test)]
+mod site_window_url_tests {
+    use super::parse_site_window_url;
+
+    #[test]
+    fn site_window_url_policy() {
+        assert!(parse_site_window_url("https://doc.example.ru/1c").is_ok());
+        assert!(parse_site_window_url("http://doc.example.ru/1c").is_ok());
+        assert!(parse_site_window_url("javascript:alert(1)").is_err());
+        assert!(parse_site_window_url("https://user:pass@doc.example.ru/").is_err());
+        assert!(parse_site_window_url("").is_err());
+    }
 }

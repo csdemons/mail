@@ -1,4 +1,4 @@
-import { Mail, CalendarDays, ContactRound, Handshake, FileText, MessageCircle, Cloud, type LucideIcon } from 'lucide-react'
+import { Mail, CalendarDays, ContactRound, Handshake, FileText, MessageCircle, Cloud, Globe, type LucideIcon } from 'lucide-react'
 import { railBadge } from './railBadges'
 import type { ModuleName } from './viewContext'
 
@@ -23,6 +23,7 @@ const ITEMS: Record<ModuleName, { label: string; icon: LucideIcon }> = {
   deck: { label: 'Задачи (Deck)', icon: FileText },
   chat: { label: 'Чат', icon: MessageCircle },
   files: { label: 'Файлы', icon: Cloud },
+  external: { label: 'Внешние сайты', icon: Globe },
 }
 
 export default function ModuleRail({ modules, module, setModule, mailUnread, chatUnread }: ModuleRailProps) {

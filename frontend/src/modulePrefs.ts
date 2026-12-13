@@ -4,17 +4,18 @@
 // Настройка хранится на этом компьютере.
 import type { ModuleName } from './viewContext'
 
-export type OptionalModule = 'deck' | 'chat' | 'files'
+export type OptionalModule = 'deck' | 'chat' | 'files' | 'external'
 
 export interface ModulePrefs {
   deck: boolean
   chat: boolean
   files: boolean
+  external: boolean
 }
 
 /** Порядок значков в рейле: почта первой, файлы последними. */
 export const REQUIRED_MODULES: ModuleName[] = ['mail', 'calendar', 'contacts', 'counterparty']
-export const OPTIONAL_MODULES: OptionalModule[] = ['deck', 'chat', 'files']
+export const OPTIONAL_MODULES: OptionalModule[] = ['deck', 'chat', 'files', 'external']
 
 export const MODULE_LABELS: Record<ModuleName, string> = {
   mail: 'Почта',
@@ -24,13 +25,14 @@ export const MODULE_LABELS: Record<ModuleName, string> = {
   deck: 'Задачи',
   chat: 'Чат',
   files: 'Файлы',
+  external: 'Внешние сайты',
 }
 
 /** Новые пользователи: дополнительные разделы выключены до включения в настройках. */
-export const DEFAULT_PREFS: ModulePrefs = { deck: false, chat: false, files: false }
+export const DEFAULT_PREFS: ModulePrefs = { deck: false, chat: false, files: false, external: false }
 
 /** Как было до этого выпуска: у существующих пользователей ничего не отключаем. */
-const LEGACY_PREFS: ModulePrefs = { deck: true, chat: true, files: true }
+const LEGACY_PREFS: ModulePrefs = { deck: true, chat: true, files: true, external: false }
 
 const KEY = 'rrcki-mail.modules'
 const MIGRATED = 'rrcki-mail.modules.migrated'

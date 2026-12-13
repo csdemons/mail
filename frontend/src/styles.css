@@ -1939,3 +1939,17 @@ button, .module, .message-row, .filter-chip, .text-button, .icon-button,
 .talk-msg.grouped { margin-top: -4px; }
 .talk-scroll-bottom { position: absolute; right: 16px; bottom: 14px; z-index: 2; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--text); box-shadow: 0 4px 12px rgba(20, 40, 80, .18); cursor: pointer; }
 .talk-scroll-bottom:hover { background: var(--hover); }
+/* Внешние сайты (1С:Документооборот и другие веб-системы). */
+.external-sites { padding: 18px; overflow-y: auto; }
+.external-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.external-head h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 18px; }
+.external-head p { margin: 0; max-width: 720px; }
+.external-add { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+.external-add input { min-width: 220px; flex: 1; height: 34px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: inherit; padding: 0 10px; font-size: 13px; }
+.external-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.external-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
+.external-icon { display: inline-flex; color: var(--blue); }
+.external-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.external-text b { font-size: 13.5px; }
+.external-text small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.external-empty { margin-top: 24px; }

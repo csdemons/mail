@@ -11,6 +11,7 @@ import DeckView from './DeckView'
 import TalkView from './TalkView'
 import NcConnect from './NcConnect'
 import FilesView from './FilesView'
+import ExternalSitesView from './ExternalSitesView'
 import type { CalEvent, NcStatus } from './types'
 import ContactsView from './ContactsView'
 import CounterpartyView from './CounterpartyView'
@@ -537,7 +538,7 @@ export default function App({ scope, account, initialNotice, onLogout, onLock, o
         )}
         {module === 'deck' && ncStatus?.connected && <DeckView onNotice={setNotice} focus={deckFocus} onOpenMail={openMailById} onOpenFolder={(path) => openFound({ kind: 'file', f: { path, name: '', isDir: true, size: 0, modified: '', mime: '', fileId: null, shared: false, favorite: false, canWrite: true } })} onOpenOrg={openHistory} />}
         {module === 'chat' && ncStatus?.connected && <TalkView onUnread={setChatUnread} onNotice={setNotice} focus={talkFocus} onWrite={(address) => composeTo(address)} />}
-        {module === 'files' && ncStatus?.connected && <FilesView onNotice={setNotice} onSendLinks={sendLinks} focus={filesFocus} />}
+        {module === 'files' && ncStatus?.connected && <FilesView onNotice={setNotice} onSendLinks={sendLinks} focus={filesFocus} />}{module === 'external' && <ExternalSitesView accountKey={scope.key} onNotice={setNotice} />}
         {module === 'contacts' && (
           <ContactsView
             onLoaded={(list) => { setContacts(list); contactsRequested.current = true }}

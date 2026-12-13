@@ -26,11 +26,11 @@ const { DEFAULT_PREFS, enabledModules, loadModulePrefs, moduleEnabled, saveModul
 test('у существующих пользователей разделы остаются включёнными', () => {
   globalThis.localStorage = new Store()
   globalThis.localStorage.setItem('atom.theme.current', 'user@example.test')
-  assert.deepEqual(loadModulePrefs(), { deck: true, chat: true, files: true })
+  assert.deepEqual(loadModulePrefs(), { deck: true, chat: true, files: true, external: false })
   // выбор зафиксирован: повторная загрузка уже не зависит от признаков старой установки.
   globalThis.localStorage = new Store()
-  globalThis.localStorage.setItem('rrcki-mail.modules', JSON.stringify({ deck: true, chat: true, files: true }))
-  assert.deepEqual(loadModulePrefs(), { deck: true, chat: true, files: true })
+  globalThis.localStorage.setItem('rrcki-mail.modules', JSON.stringify({ deck: true, chat: true, files: true, external: false }))
+  assert.deepEqual(loadModulePrefs(), { deck: true, chat: true, files: true, external: false })
 })
 
 test('по умолчанию включены только обязательные разделы', () => {
@@ -40,12 +40,12 @@ test('по умолчанию включены только обязательн
 })
 
 test('отключённые необязательные исчезают из рейла, обязательные остаются', () => {
-  const prefs = { deck: false, chat: false, files: true }
+  const prefs = { deck: false, chat: false, files: true, external: false }
   assert.deepEqual(enabledModules(prefs), ['mail', 'calendar', 'contacts', 'counterparty', 'files'])
 })
 
 test('обязательные нельзя отключить', () => {
-  const prefs = { deck: false, chat: false, files: false }
+  const prefs = { deck: false, chat: false, files: false, external: false }
   for (const name of ['mail', 'calendar', 'contacts', 'counterparty']) {
     assert.equal(moduleEnabled(name, prefs), true, name)
   }
@@ -54,8 +54,8 @@ test('обязательные нельзя отключить', () => {
 
 test('настройка сохраняется и читается', () => {
   globalThis.localStorage = new Store()
-  saveModulePrefs({ deck: true, chat: false, files: false })
-  assert.deepEqual(loadModulePrefs(), { deck: true, chat: false, files: false })
+  saveModulePrefs({ deck: true, chat: false, files: false, external: false })
+  assert.deepEqual(loadModulePrefs(), { deck: true, chat: false, files: false, external: false })
 })
 
 test('битые данные и лишние ключи не ломают настройки', () => {
@@ -64,5 +64,5 @@ test('битые данные и лишние ключи не ломают на�
   assert.deepEqual(loadModulePrefs(), DEFAULT_PREFS)
 
   globalThis.localStorage.setItem('rrcki-mail.modules', JSON.stringify({ chat: false, лишний: 1 }))
-  assert.deepEqual(loadModulePrefs(), { deck: false, chat: false, files: false })
+  assert.deepEqual(loadModulePrefs(), { deck: false, chat: false, files: false, external: false })
 })

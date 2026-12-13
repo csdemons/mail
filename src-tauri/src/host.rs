@@ -379,6 +379,50 @@ pub fn open_external_window(app: &AppHandle, label: &str, title: &str, url: url:
     Ok(())
 }
 
+/// Окно внешнего сайта (например, веб-клиента 1С). Команды программы этому
+/// окну недоступны: его метка не входит в capabilities. Навигация разрешена
+/// только внутри исходного origin; чужие сайты открываются в браузере.
+pub fn open_site_window(
+    app: &AppHandle,
+    label: &str,
+    title: &str,
+    url: url::Url,
+    profile: &std::path::Path,
+    allowed_origin: url::Origin,
+) -> Result<()> {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let (nav_app, new_app) = (app.clone(), app.clone());
+    let allowed = allowed_origin.clone();
+    let mut builder = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::External(url))
+        .title(title)
+        .inner_size(1280.0, 860.0)
+        .min_inner_size(640.0, 480.0)
+        .data_directory(profile.to_path_buf());
+    builder = builder
+        .on_navigation(move |u| {
+            if u.origin() == allowed || u.as_str() == "about:blank" {
+                return true;
+            }
+            if matches!(u.scheme(), "http" | "https" | "mailto" | "tel") {
+                let _ = open_url(&nav_app, u.as_str());
+            }
+            false
+        })
+        .on_new_window(move |u, _| {
+            if matches!(u.scheme(), "http" | "https" | "mailto" | "tel") {
+                let _ = open_url(&new_app, u.as_str());
+            }
+            tauri::webview::NewWindowResponse::Deny
+        });
+    builder
+        .build()
+        .map_err(|e| AppError::Other(format!("Не удалось открыть окно сайта: {e}")))?;
+    Ok(())
+}
 #[cfg(test)]
 mod url_policy_tests {
     use super::allowed_url_scheme;
