@@ -73,6 +73,7 @@
     "allow-deck-comment-delete",
     "allow-deck-attachments",
     "allow-talk-rooms",
+    "allow-talk-local",
     "allow-talk-history",
     "allow-talk-poll",
     "allow-talk-send",

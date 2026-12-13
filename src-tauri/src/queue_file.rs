@@ -15,7 +15,7 @@ fn io_error(e: io::Error) -> AppError {
 
 // Файлы блокировки находятся рядом с каталогом профиля. Удалять их при
 // освобождении нельзя: следующий процесс мог уже открыть тот же inode.
-fn lock(dir: &Path, name: &str) -> Result<File> {
+pub(super) fn lock(dir: &Path, name: &str) -> Result<File> {
     let path = dir.with_extension(name);
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
@@ -102,13 +102,17 @@ fn read(dir: &Path, cipher: &XChaCha20Poly1305) -> Result<Queue> {
 }
 
 fn commit(dir: &Path, cipher: &XChaCha20Poly1305, queue: &Queue) -> Result<()> {
+    write_snapshot(dir, cipher, BLOB, &queue.to_bytes()?)
+}
+
+// Единый протокол записи для почты и чата. Имя файла входит в AAD.
+pub(super) fn write_snapshot(dir: &Path, cipher: &XChaCha20Poly1305, name: &str, plain: &[u8]) -> Result<()> {
     let mut nonce = [0; 24];
     getrandom::getrandom(&mut nonce).map_err(|e| AppError::Other(e.to_string()))?;
-    let plain = queue.to_bytes()?;
-    let ct = cipher.encrypt(XNonce::from_slice(&nonce), Payload { msg: &plain, aad: BLOB.as_bytes() })
+    let ct = cipher.encrypt(XNonce::from_slice(&nonce), Payload { msg: plain, aad: name.as_bytes() })
         .map_err(|_| AppError::Other("Не удалось зашифровать очередь.".into()))?;
-    let path = dir.join(BLOB);
-    let tmp = dir.join("queue.pending");
+    let path = dir.join(name);
+    let tmp = path.with_extension("pending");
     // Удалить хвост прерванной записи можно только после успешного чтения основной.
     if path.try_exists().map_err(io_error)? {
         match fs::remove_file(&tmp) {
@@ -171,14 +175,15 @@ impl Store {
         Ok(item)
     }
 
-    pub(crate) fn queue_clear_guards(&self) -> Result<(File, File)> {
+    pub(crate) fn queue_clear_guards(&self) -> Result<(File, File, File, File)> {
         let executor = self.queue_executor()?;
         let writer = self.queue_lock()?;
         let q = read(&self.dir, &self.cipher)?;
         if !q.items.is_empty() || q.conflicts.iter().any(|c| c.retry.is_some()) {
             return Err(AppError::Other("В очереди или конфликтах остались действия и письма. Проверьте их перед очисткой.".into()));
         }
-        Ok((executor, writer))
+        let (chat, data) = self.chat_clear_guards()?;
+        Ok((executor, writer, chat, data))
     }
 }
 

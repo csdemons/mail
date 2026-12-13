@@ -498,6 +498,7 @@ async fn nc_status_of(ctx: &AccountCtx) -> NcStatus {
     NcStatus {
         url: if profile.nextcloud_url.is_empty() { settings::DEFAULT_NEXTCLOUD_URL.into() } else { profile.nextcloud_url.clone() },
         connected: nc.is_some(),
+        chat_id: nc.as_ref().map(|(c, uid)| talk_local::identity(c, uid)).unwrap_or_default(),
         login: nc.as_ref().map(|(c, _)| c.login.clone()).unwrap_or_default(),
         uid: nc.map(|(_, u)| u).unwrap_or_default(),
     }
@@ -524,6 +525,7 @@ pub(crate) mod counterparties;
 pub(crate) mod calendar;
 pub(crate) mod cloud;
 pub(crate) mod talk;
+pub(crate) mod talk_local;
 pub(crate) mod deck;
 pub(crate) mod files;
 pub(crate) mod system;

@@ -80,6 +80,7 @@ export function useChatNotifications(
   prefsRef: MutableRefObject<NotifyPrefs>,
   setChatUnread: (n: number) => void,
   setNotice: (text: string) => void,
+  connectionKey: string,
 ) {
   const roomSeen = useRef(new Map<string, TalkRoomSeen>())
   // Звонки, о которых уже сообщили (беседа:начало) — второй раз не звоним.
@@ -125,7 +126,7 @@ export function useChatNotifications(
       first = false
     })
     return () => { unsubscribe(); resetRooms() }
-  }, [connected])
+  }, [connected, connectionKey])
 
   // Проверка: уведомления часто, беседы — когда уведомления изменились или подошёл срок.
   // Цикл один на всё окно: одна проверка за раз, один владелец таймера, не больше одного повтора
@@ -174,7 +175,7 @@ export function useChatNotifications(
       window.removeEventListener('focus', wake)
       document.removeEventListener('visibilitychange', wake)
     }
-  }, [connected])
+  }, [connected, connectionKey])
 
   /** Звонок отвечен или отклонён: карточку убрать, уведомление о нём — и на сервере (на других устройствах тоже). */
   function dismissCall() {

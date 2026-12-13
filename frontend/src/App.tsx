@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Mail, Paperclip, PanelRightOpen, X } from 'lucide-react'
+import { Mail, Paperclip, PanelRightOpen, X } from 'lucide-react'
 
-import {
-  api, errorText, messageKey, PAGE_SIZE } from './api'
+import { api, errorText, messageKey, PAGE_SIZE } from './api'
 import type {
   Account, Contact, Draft, SignatureSet, MailFilter, MessageDetail, MessageSummary, Scheduled, Category, UnifiedFilters, UnifiedRole } from './types'
 import Composer from './Composer'
 import DeckView from './DeckView'
 import TalkView from './TalkView'
+import { useChatDelivery } from './TalkDelivery'
 import NcConnect from './NcConnect'
 import FilesView from './FilesView'
 import ExternalSitesView from './ExternalSitesView'
@@ -141,6 +140,7 @@ export default function App({ scope, account, initialNotice, onLogout, onLock, o
   const [cpDomain, setCpDomain] = useState<string | null>(null)
   const openHistory = useCallback((domain: string) => { setCpDomain(domain); setModule('counterparty') }, [])
   const [ncStatus, setNcStatus] = useState<NcStatus | null>(null)
+  const delivery = useChatDelivery(scope, ncStatus)
   /** Общий поиск (Ctrl+K), задача из письма и переходы к найденному в других разделах. */
   const [globalOpen, setGlobalOpen] = useState(false)
   const [taskFor, setTaskFor] = useState<MessageSummary | null>(null)
@@ -218,7 +218,7 @@ export default function App({ scope, account, initialNotice, onLogout, onLock, o
   moduleRef.current = module
   useEffect(() => { api.notifyPollSecs().then((s) => { pollSecs.current = Math.max(5, s) }).catch(() => undefined) }, [])
   useDueReminders(setNotice, pollSecs)
-  const { ringing, dismissCall } = useChatNotifications(Boolean(ncStatus?.connected) && moduleControls.prefs.chat, moduleRef, prefsRef, setChatUnread, setNotice)
+  const { ringing, dismissCall } = useChatNotifications(Boolean(ncStatus?.connected) && moduleControls.prefs.chat, moduleRef, prefsRef, setChatUnread, setNotice, delivery.key)
   useZoomShortcuts()
   const switchAccount = (key: string, open?: MessageSummary) => { setNotice('Переключение учётной записи…'); void onSwitch(key, open).then((err) => { if (err) setNotice(err) }) }
   const [unified, setUnified] = useState<UnifiedRole | null>(saved?.unified ?? null)
@@ -537,7 +537,7 @@ export default function App({ scope, account, initialNotice, onLogout, onLock, o
           <div className="module-view nc-gate"><NcConnect status={ncStatus} onChange={setNcStatus} /></div>
         )}
         {module === 'deck' && ncStatus?.connected && <DeckView onNotice={setNotice} focus={deckFocus} onOpenMail={openMailById} onOpenFolder={(path) => openFound({ kind: 'file', f: { path, name: '', isDir: true, size: 0, modified: '', mime: '', fileId: null, shared: false, favorite: false, canWrite: true } })} onOpenOrg={openHistory} />}
-        {module === 'chat' && ncStatus?.connected && <TalkView onUnread={setChatUnread} onNotice={setNotice} focus={talkFocus} onWrite={(address) => composeTo(address)} />}
+        {module === 'chat' && ncStatus?.connected && <TalkView key={delivery.key} model={delivery} onUnread={setChatUnread} onNotice={setNotice} focus={talkFocus} onWrite={(address) => composeTo(address)} />}
         {module === 'files' && ncStatus?.connected && <FilesView onNotice={setNotice} onSendLinks={sendLinks} focus={filesFocus} />}{module === 'external' && <ExternalSitesView accountKey={scope.key} onNotice={setNotice} />}
         {module === 'contacts' && (
           <ContactsView

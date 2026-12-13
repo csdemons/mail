@@ -45,20 +45,29 @@ pub async fn talk_set_reminder(state: State<'_, AppState>, token: String, messag
 #[tauri::command]
 pub async fn talk_rooms(state: State<'_, AppState>) -> Result<Vec<nextcloud::TalkRoom>> {
     let ctx = state.ctx().await?;
-    nc(&ctx).await?.talk_rooms().await
+    let client = nc(&ctx).await?;
+    let rooms = client.talk_rooms().await?;
+    talk_local::save_rooms(&ctx, &client, &rooms).await;
+    Ok(rooms)
 }
 
 #[tauri::command]
 pub async fn talk_history(state: State<'_, AppState>, token: String, before: Option<i64>) -> Result<nextcloud::TalkChunk> {
     let ctx = state.ctx().await?;
-    nc(&ctx).await?.talk_history(&token, before).await
+    let client = nc(&ctx).await?;
+    let page = client.talk_history(&token, before).await?;
+    if before.is_none() { talk_local::save_page(&ctx, &client, &token, &page, true).await; }
+    Ok(page)
 }
 
 #[tauri::command]
 pub async fn talk_poll(state: State<'_, AppState>, token: String, last_known: i64, mark_read: Option<bool>) -> Result<nextcloud::TalkChunk> {
     let ctx = state.ctx().await?;
     let (creds, uid) = ctx.nc.lock().await.clone().ok_or_else(|| AppError::Other("Nextcloud не подключён".into()))?;
-    nextcloud::Nc::long_poll(creds, &uid)?.talk_poll(&token, last_known, mark_read.unwrap_or(true)).await
+    let client = nextcloud::Nc::long_poll(creds, &uid)?;
+    let page = client.talk_poll(&token, last_known, mark_read.unwrap_or(true)).await?;
+    talk_local::save_page(&ctx, &client, &token, &page, false).await;
+    Ok(page)
 }
 
 #[tauri::command]

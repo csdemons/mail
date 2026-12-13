@@ -72,6 +72,7 @@ deck_comment_add
 deck_comment_delete
 deck_attachments
 talk_rooms
+talk_local
 talk_history
 talk_poll
 talk_send

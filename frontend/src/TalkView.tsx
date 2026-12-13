@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MessageCircle, Sparkles, X } from 'lucide-react'
 
-import { api, errorText, onSessionReset, TYPING_PAUSE_MS } from './api'
+import { api, errorText, TYPING_PAUSE_MS } from './api'
 import AttachmentViewer from './AttachmentViewer'
 import type { TalkSearchHit } from './types'
 import type { AttachmentInfo, NcUser, TalkFeatures, TalkFile, TalkMention, TalkMessage, TalkRoom } from './types'
@@ -28,23 +28,23 @@ import TalkRoomList from './TalkRoomList'
 import TalkSearchBar from './TalkSearchBar'
 import TalkPinnedBar from './TalkPinnedBar'
 
-/** Недописанные сообщения по беседам и последняя открытая беседа — переживают уход в другой раздел. */
-interface Draft { text: string; mentions: [string, string][] }
-const drafts = new Map<string, Draft>()
-let lastRoom: string | null = null
-onSessionReset(() => { drafts.clear(); lastRoom = null })
-
+import { canStore, type ChatDelivery } from './chatDelivery'
+import { TalkDelivery } from './TalkDelivery'
+import { chatHistory } from './chatHistory'
 
 /** Последний выполненный переход из общего поиска. */
 let talkFocusSeen = 0
 
-export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnread: (n: number) => void; onNotice?: (t: string) => void; focus?: { token: string; messageId: number | null; n: number } | null; onWrite?: (address: string) => void }) {
+export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: { model: ChatDelivery; onUnread: (n: number) => void; onNotice?: (t: string) => void; focus?: { token: string; messageId: number | null; n: number } | null; onWrite?: (address: string) => void }) {
   // Беседы — общий список программы (его же читает фоновая проверка): без своего опроса сервера.
-  const rooms = useTalkRooms()
+  const serverRooms = useTalkRooms()
+  const [savedRooms, setSavedRooms] = useState<TalkRoom[] | null>(null)
+  const rooms = serverRooms ?? savedRooms
+  const drafts = model.drafts
   const setRooms = patchRooms
   /** Беседа, история которой уже загружена (для перехода к сообщению из поиска). */
   const historyFor = useRef<string | null>(null)
-  const [token, setToken] = useState<string | null>(() => lastRoom)
+  const [token, setToken] = useState<string | null>(() => model.lastRoom)
   const [messages, setMessages] = useState<TalkMessage[]>([])
   const [readCursor, setReadCursor] = useState<TalkReadCursor | null>(null)
   const [loading, setLoading] = useState(false)
@@ -54,7 +54,6 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
   const [editing, setEditing] = useState<TalkMessage | null>(null)
   const [query, setQuery] = useState('')
   const [sending, setSending] = useState(false)
-  // Отправка уже идёт: повторный Enter (пока сервер отвечает) не отправляет сообщение второй раз.
   const sendingRef = useRef(false)
   const [pinFor, setPinFor] = useState<TalkMessage | null>(null)
   const [remindFor, setRemindFor] = useState<TalkMessage | null>(null)
@@ -98,7 +97,6 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
   const dark = useDarkTheme()
   useWallpaperVersion()
   const [pollOpen, setPollOpen] = useState(false)
-  // «Без звука»: следующее сообщение придёт получателям без звука уведомления.
   const [silent, setSilent] = useState(false)
   // Возможности сервера Talk; новая ветка (название); панель веток (null — список, число — ветка).
   const [features, setFeatures] = useState<TalkFeatures>(NO_TALK_FEATURES)
@@ -141,10 +139,11 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
   const draftOwner = useRef<string | null>(null)
   useEffect(() => {
     const owner = draftOwner.current
-    if (!owner || editing) return
-    if (draft) drafts.set(owner, { text: draft, mentions: [...mentionMap.current.entries()] })
-    else drafts.delete(owner)
-  }, [draft, editing])
+    if (!owner || owner !== token || editing || draft === (drafts.get(owner)?.text ?? '')) return
+    const next = { text: draft, mentions: [...mentionMap.current.entries()] }
+    if (canStore(rooms?.find((r) => r.token === owner))) model.save(owner, next)
+    else drafts.set(owner, next)
+  }, [draft, editing, token, model, drafts, rooms])
   function cancelEdit() {
     setEditing(null)
     const saved = token ? drafts.get(token) : undefined
@@ -195,15 +194,24 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
     }
   }, [])
 
-  // Открыли раздел — список свежее 5 секунд не перечитывается; дальше его обновляет фоновая проверка.
   useEffect(() => {
-    refreshRooms(5000).then((list) => setToken((t) => t ?? list[0]?.token ?? null)).catch((e) => setError(errorText(e)))
-  }, [])
+    let alive = true
+    void model.rooms().then((list) => { if (alive && list?.length) setSavedRooms(list) }).catch((e) => { if (alive) setError(errorText(e)) })
+    void refreshRooms(5000).catch((e) => { if (alive) setSyncError(errorText(e)) })
+    return () => { alive = false }
+  }, [model])
+  const initialRoom = useRef(true)
+  useEffect(() => {
+    if (initialRoom.current && rooms?.length) { initialRoom.current = false; setToken((t) => t ?? rooms[0].token) }
+    if (serverRooms && !focus) setToken((t) =>
+      t && !serverRooms.some((r) => r.token === t) ? serverRooms[0]?.token ?? null : t)
+  }, [rooms, serverRooms, focus])
 
+  const [syncError, setSyncError] = useState('')
   useEffect(() => {
-    if (!token) return
+    if (!token) { draftOwner.current = null; return }
     const session = ++pollSession.current
-    let lastId = 0
+    setSyncError('')
     setMessages([])
     setReadCursor(null)
     autoReadSuspended.current = null
@@ -211,7 +219,7 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
     setHasOlder(false)
     setReplyTo(null)
     setEditing(null)
-    lastRoom = token
+    model.lastRoom = token
     draftOwner.current = token
     const saved = drafts.get(token)
     mentionMap.current = new Map(saved?.mentions ?? [])
@@ -220,41 +228,27 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
     setLoading(true)
     historyFor.current = null
     stickToBottom.current = true
-    void (async () => {
-      try {
-        const hist = await api.talkHistory(token)
-        if (pollSession.current !== session) return
-        setMessages(merge([], hist.messages))
+    void chatHistory(model, token, {
+      live: () => pollSession.current === session,
+      restore: (d) => {
+        if (drafts.has(token) || inputRef.current?.value || !canStore(roomsRef.current?.find((r) => r.token === token)) && roomsRef.current) return
+        drafts.set(token, d)
+        mentionMap.current = new Map(d.mentions)
+        setDraft(d.text)
+      },
+      show: (page, replace, more) => {
+        setMessages((list) => merge(replace ? [] : list, page))
         historyFor.current = token
-        setHasOlder(hist.more)
-        setReadUpTo((r) => Math.max(r, hist.lastCommonRead ?? 0))
-        lastId = hist.lastId
+        if (replace) setHasOlder(more)
+      },
+      cursor: (lastId, read) => {
+        setReadUpTo((r) => Math.max(r, read))
         setReadCursor({ token, session, lastId })
-      } catch (e) {
-        if (pollSession.current === session) setError(errorText(e))
-      } finally {
-        if (pollSession.current === session) setLoading(false)
-      }
-      // Long-poll: сервер держит запрос до 30 с и отвечает, как только что-то изменится.
-      while (pollSession.current === session) {
-        try {
-          // Прочитанным отмечаем сами и только если беседа всё ещё открыта: ответ на запрос,
-          // начатый до ухода в другую беседу, не должен «прочитать» пришедшее после ухода.
-          const fresh = await api.talkPoll(token, lastId, false)
-          if (pollSession.current !== session) return
-          if (fresh.messages.length > 0) setMessages((list) => merge(list, fresh.messages))
-          if (fresh.lastCommonRead) setReadUpTo((r) => Math.max(r, fresh.lastCommonRead))
-          if (fresh.lastId > lastId) {
-            lastId = fresh.lastId
-            setReadCursor({ token, session, lastId })
-          }
-        } catch {
-          await new Promise((r) => setTimeout(r, 5000))
-        }
-      }
-    })()
-    return () => { pollSession.current += 1 }
-  }, [token])
+      },
+      warning: setSyncError, ready: () => setLoading(false),
+    })
+    return () => { pollSession.current += 1; model.saveNow(token) }
+  }, [token, model, drafts])
 
   useEffect(() => {
     if (stickToBottom.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
@@ -352,13 +346,8 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
     const sentDraft = draft
     const sentMentions = new Map(mentionMap.current)
     const text = withMentions(draft)
-    // Очищаем сразу: лента получает сообщение раньше ответа сервера;
-    // при ошибке вернём текст, если пользователь не начал печатать заново.
-    if (!editing && draftOwner.current === room) {
-      mentionMap.current.clear()
-      setDraft((d) => (d === sentDraft ? '' : d))
-      drafts.delete(room)
-    }
+    if (!editing && draftOwner.current === room) { mentionMap.current.clear(); setDraft((d) => (d === sentDraft ? '' : d)); drafts.delete(room) }
+    let queued = false
     try {
       const wasEditing = Boolean(editing)
       if (editing) {
@@ -379,7 +368,10 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
           notify(`Сообщение уйдёт ${new Date(s.sendAt * 1000).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}`)
           setScheduledVer((v) => v + 1)
         } else {
-          await api.talkSend(token, text, replyTo?.id ?? null, silent, thread)
+          if (!thread && canStore(rooms?.find((r) => r.token === token))) {
+            queued = await model.submit(token, text, replyTo?.id ?? null, silent)
+          }
+          if (!queued) await api.talkSend(token, text, replyTo?.id ?? null, silent, thread)
         }
       }
       const here = draftOwner.current === room
@@ -391,9 +383,12 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
           setDraft(saved?.text ?? '')
         }
       } else {
-        if (drafts.get(room)?.text === sentDraft) drafts.delete(room)
+        if (drafts.get(room)?.text === sentDraft) {
+          if (!queued && canStore(rooms?.find((r) => r.token === room))) model.save(room, { text: '', mentions: [] })
+          else drafts.delete(room)
+        }
         if (here) {
-          mentionMap.current.clear()
+          if (!drafts.has(room)) mentionMap.current.clear()
           setDraft((d) => (d === sentDraft ? '' : d))
         }
       }
@@ -408,7 +403,8 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
           })
         } else {
           // Ушли в другую беседу — черновик вернётся при переходе обратно.
-          drafts.set(room, { text: sentDraft, mentions: [...sentMentions.entries()] })
+          const restored = { text: sentDraft, mentions: [...sentMentions.entries()] }
+          drafts.set(room, restored); model.save(room, restored)
         }
       }
       setError(errorText(e))
@@ -632,7 +628,7 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
       if (action === 'read' || action === 'unread') {
         await setRoomRead(r.token, action === 'read')
         if (closeUnread) {
-          if (lastRoom === r.token) lastRoom = null
+          if (model.lastRoom === r.token) model.lastRoom = null
           setToken((current) => current === r.token ? null : current)
         }
       } else {
@@ -648,7 +644,8 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
 
   function roomGone(r: TalkRoom) {
     drafts.delete(r.token)
-    if (token === r.token) { lastRoom = null; setToken(null) }
+    if (canStore(r)) { model.save(r.token, { text: '', mentions: [] }); model.saveNow(r.token) }
+    if (token === r.token) { model.lastRoom = null; setToken(null) }
     void loadRooms()
   }
 
@@ -717,7 +714,7 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
   return (
     <div className="module-view talk-view">
       <TalkRoomList {...{
-        query, setQuery, setNewChat, loadRooms, rooms, error, visibleRooms, token, setToken, roomMenu, peopleBusy,
+        query, setQuery, setNewChat, loadRooms, rooms, error: error || (!room ? syncError : ''), visibleRooms, token, setToken, roomMenu, peopleBusy,
         people, chatWith, peers,
       }} onNoteToSelf={features.noteToSelf ? () => void openNotes() : undefined} onReminders={features.upcomingReminders ? () => setTool({ kind: 'reminders' }) : undefined} />
       <Splitter id="talk-rooms" min={220} max={640} label="Ширина списка бесед" />
@@ -725,6 +722,7 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
       <main className={`talk-main ${wp ? 'has-wallpaper' : ''}`} data-wallpaper={wpData}>
         {wp && <div className="talk-wallpaper" style={wp.layer} aria-hidden="true" />}
         {wp?.shade && <div className="talk-wallpaper-shade" style={wp.shade} aria-hidden="true" />}
+        {!room && <TalkDelivery model={model} rooms={rooms} token={null} />}
         {room ? (
           <>
             <TalkChatHeader {...{
@@ -735,6 +733,7 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
               <TalkSearchBar {...{ searchQ, setSearchQ, setSearchOpen, hits, jumpTo, searchBusy }} />
             )}
             {error && <div className="inline-warning" role="alert">Talk: {error}</div>}
+            {syncError && <div className="inline-warning" role="status">{syncError}</div>}
             <PeerInfo room={room} features={features} />
             {missed?.token === room.token && <div className="talk-missed" role="status"><Sparkles size={14} /> Пропущено сообщений: {missed.count}
               <button type="button" className="text-button" onClick={() => setTool({ kind: 'summary', room, from: missed.from, count: missed.count })}>Кратко о непрочитанном</button>
@@ -747,6 +746,7 @@ export default function TalkView({ onUnread, onNotice, focus, onWrite }: { onUnr
               notify, openFile, saveFile, react, readMark, setReactFor, reactFor, setReplyTo, setEditing, inputRef,
               setCardFrom, startEdit, remove, reactFull, setReactFull,
             }} openThread={features.threads ? (id) => { setThreadView(id); setShowMedia(false); setShowPeople(false) } : undefined} />
+            <TalkDelivery model={model} rooms={rooms} token={token} />
             {features.scheduled && !room.readOnly && <TalkScheduledBar token={room.token} version={scheduledVer} notify={notify} />}
             {room.readOnly ? <div className="muted talk-readonly">Беседа только для чтения</div> : (
               <TalkCompose {...{

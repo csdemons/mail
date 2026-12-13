@@ -63,6 +63,15 @@ function MainRoot() {
 
   async function logout(resetTotp = false) {
     // Несделанное без сети пропадёт вместе с письмами на компьютере — спросить.
+    if (state.kind === 'ready' && state.account.scope) {
+      const nc = await api.ncStatus().catch(() => null)
+      if (nc?.connected && nc.chatId) {
+        const chat = await api.talkLocal<{ items: unknown[]; drafts: number } | null>(state.account.scope, nc.chatId, { kind: 'list' })
+          .catch(() => undefined)
+        if ((chat === undefined || chat?.items.length || chat?.drafts) &&
+          !window.confirm('В чате могут оставаться черновики или неотправленные сообщения. При выходе они будут удалены. Всё равно выйти?')) return
+      }
+    }
     const q = await api.offlineQueue().catch(() => null)
     if (!q || q.queueError) {
       if (!window.confirm('Не удалось проверить очередь. При выходе локальные письма и очередь будут удалены. Всё равно выйти?')) return

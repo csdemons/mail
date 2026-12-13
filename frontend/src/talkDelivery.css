@@ -1,0 +1,6 @@
+.talk-outgoing { position:relative; flex:none; max-height:28vh; overflow:auto; padding:6px 16px; background:var(--surface); border-top:1px solid var(--border); font-size:13px }
+.talk-out-row { display:flex; align-items:center; gap:10px; padding:3px 0 }
+.talk-out-row span { flex:1; white-space:pre-wrap; overflow-wrap:anywhere; max-height:5em; overflow:auto }
+.talk-out-row small { color:var(--muted); font-size:12px }
+.talk-out-row button { white-space:nowrap; margin-left:auto }
+.talk-outgoing summary { cursor:pointer; padding:4px 0 }
