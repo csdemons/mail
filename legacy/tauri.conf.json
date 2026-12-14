@@ -7,7 +7,7 @@
   },
   "package": {
     "productName": "Atom Workspace",
-    "version": "0.50.1"
+    "version": "0.50.2"
   },
   "tauri": {
     "allowlist": {
