@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Inbox, Lock, LogOut, Paperclip, Plus, RefreshCw, X } from 'lucide-react'
 
 import { api, errorText } from './api'
+import { migrateOtherModules } from './modulePrefs'
 import Login from './Login'
 import { appInFront, notify } from './notifications'
 import type { AccountEntry, MessageSummary, UnifiedFilters, UnifiedItem, UnifiedMark, UnifiedRole } from './types'
@@ -20,7 +21,11 @@ export function useAccounts(pollSecs: () => number, mailNotify: () => { mail: bo
   cb.current = { pollSecs, mailNotify, onNotice }
 
   const reload = useCallback(async () => {
-    try { setAccounts(await api.accountsList()) } catch { /* до входа */ }
+    try {
+      const list = await api.accountsList()
+      migrateOtherModules(list)
+      setAccounts(list)
+    } catch { /* до входа */ }
   }, [])
 
   useEffect(() => { void reload() }, [reload])

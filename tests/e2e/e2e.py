@@ -270,6 +270,15 @@ try:
     W(d, 5).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '.update-card') and not d.find_elements(By.CSS_SELECTOR, '.update-pill'))
     ok('update badge in the header: pop-over on click, «Позже» keeps the badge, closing removes it')
     d.find_element(By.CSS_SELECTOR, 'button[aria-label="Настройки"]').click()
+    # У нового профиля скрыты все дополнительные разделы. Включаем нужные для последующих сценариев.
+    W(d, 10).until(lambda d: next((b for b in d.find_elements(By.CSS_SELECTOR, '.settings-tabs [role=tab]') if b.text == 'Внешний вид'), None)).click()
+    choices = W(d, 10).until(lambda d: d.find_elements(By.CSS_SELECTOR, '.module-toggle input:enabled'))
+    assert len(choices) == 5 and not any(box.is_selected() for box in choices)
+    for box in choices:
+        if box.find_element(By.XPATH, '..').text.strip() in ('Чат', 'Задачи', 'Файлы'):
+            box.click()
+    assert sum(box.is_selected() for box in choices) == 3
+    ok('optional modules are off on first login, chat, tasks and files can be enabled separately')
     W(d, 10).until(lambda d: next((b for b in d.find_elements(By.CSS_SELECTOR, '.settings-tabs [role=tab]') if b.text == 'О программе'), None)).click()
     about = W(d, 10).until(lambda d: d.find_element(By.CSS_SELECTOR, '.about-block'))
     W(d, 10).until(lambda d: f'Atom Workspace {ver}' in d.find_element(By.CSS_SELECTOR, '.about-block').get_attribute('textContent'))
