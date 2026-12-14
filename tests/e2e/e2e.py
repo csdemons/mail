@@ -169,6 +169,30 @@ PDF_DARK = "const c = document.querySelector('.pdf-page'); if (!c) return -1; co
 
 d = session()
 try:
+    # Issue 63. Проверяем геометрию до клика по кнопке, иначе WebDriver сам прокрутит форму.
+    d.set_window_size(960, 600)
+    link = wait(d, '.login-diag-link')
+    d.execute_script("arguments[0].scrollIntoView({block: 'center'})", link)
+    link.click()
+    diag = wait(d, '.login-diag-modal')
+    mode = Select(diag.find_element(By.CSS_SELECTOR, '.login-diag-fields select'))
+    for protocol in ('https', 'smtp', 'imap'):
+        mode.select_by_value(protocol)
+        fits = d.execute_script("""
+            const dialog = arguments[0], box = dialog.getBoundingClientRect()
+            const fields = dialog.querySelector('.login-diag-fields').querySelectorAll('select, input, button')
+            return fields.length === 4 && dialog.scrollWidth <= dialog.clientWidth + 1 &&
+              dialog.scrollLeft === 0 && [...fields].every(field => {
+                const r = field.getBoundingClientRect()
+                return r.width > 0 && r.left >= box.left && r.right <= box.right + 1
+              })
+        """, diag)
+        assert fits, f'Диагностика подключения ({protocol}) не помещается в окно'
+    diag.find_element(By.CSS_SELECTOR, '.settings-actions button').click()
+    W(d, 5).until(EC.staleness_of(diag))
+    d.set_window_size(1400, 900)
+    ok('login diagnostics: all fields and check button fit at minimum window size')
+
     # 1. неверный пароль
     login(d, 'wrong')
     err = wait(d, '.login-error').text

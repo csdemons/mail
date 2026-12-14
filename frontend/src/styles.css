@@ -1867,10 +1867,17 @@ button, .module, .message-row, .filter-chip, .text-button, .icon-button,
 .login-diag-link { margin-top: 6px; border: 0; background: transparent; color: var(--muted); font-size: 11px; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
 .login-diag-link:hover { color: var(--blue); }
 .login-diag-modal { width: min(560px, 100%); }
-.login-diag-fields { display: grid; grid-template-columns: 1fr 1fr 90px auto; gap: 10px; align-items: end; margin: 10px 0 4px; }
-.login-diag-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
-.login-diag-fields input, .login-diag-fields select { height: 32px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: inherit; padding: 0 8px; font-size: 13px; }
-@media (max-width: 560px) { .login-diag-fields { grid-template-columns: 1fr 1fr; } }
+/* Длинный вариант HTTPS занимает свою строку при любой ширине окна. */
+.login-diag-fields { display: grid; grid-template-columns: minmax(0, 1fr) 90px auto; gap: 10px; align-items: end; margin: 10px 0 4px; }
+.login-diag-fields label { min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
+.login-diag-fields label:first-child { grid-column: 1 / -1; }
+.login-diag-fields input, .login-diag-fields select { width: 100%; min-width: 0; height: 32px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: inherit; padding: 0 8px; font-size: 13px; }
+.login-diag-fields .primary-button { min-height: 32px; padding-block: 6px; }
+@media (max-width: 520px) {
+  .login-diag-fields { grid-template-columns: minmax(0, 1fr) 80px; }
+  .login-diag-fields .primary-button { grid-column: 1 / -1; }
+  .login-diag-modal .login-diag-actions { flex-wrap: wrap; }
+}
 
 
 /* Доверенные получатели: список в настройках и галочка в предупреждении о внешних адресах. */
