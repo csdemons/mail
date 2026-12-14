@@ -23,46 +23,54 @@ const code = ts.transpileModule(source, {
 const mod = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
 const { DEFAULT_PREFS, enabledModules, loadModulePrefs, moduleEnabled, saveModulePrefs } = mod
 
-test('у существующих пользователей разделы остаются включёнными', () => {
+const required = ['mail', 'calendar', 'contacts', 'counterparty']
+const fresh = { deck: false, chat: false, files: false, workflow: false, external: false }
+
+test('у нового профиля выключены все дополнительные разделы, даже при наличии темы и чужих данных', () => {
   globalThis.localStorage = new Store()
-  globalThis.localStorage.setItem('atom.theme.current', 'user@example.test')
-  assert.deepEqual(loadModulePrefs(), { deck: true, chat: true, files: true, external: false })
-  // выбор зафиксирован: повторная загрузка уже не зависит от признаков старой установки.
-  globalThis.localStorage = new Store()
-  globalThis.localStorage.setItem('rrcki-mail.modules', JSON.stringify({ deck: true, chat: true, files: true, external: false }))
-  assert.deepEqual(loadModulePrefs(), { deck: true, chat: true, files: true, external: false })
+  localStorage.setItem('atom.theme.current', 'someone')
+  localStorage.setItem('atom.appearance', '{}')
+  localStorage.setItem('rrcki-mail.modules', JSON.stringify({ chat: true, files: true }))
+  assert.deepEqual(DEFAULT_PREFS, fresh)
+  assert.deepEqual(loadModulePrefs('new'), fresh)
+  assert.deepEqual(enabledModules(loadModulePrefs('new')), required)
+  for (const name of required) assert.ok(moduleEnabled(name, fresh))
 })
 
-test('по умолчанию включены только обязательные разделы', () => {
+test('настройки 0.50.2 переносятся однократно для прежних профилей без включения документооборота', () => {
   globalThis.localStorage = new Store()
-  assert.deepEqual(loadModulePrefs(), DEFAULT_PREFS)
-  assert.deepEqual(enabledModules(DEFAULT_PREFS), ['mail', 'calendar', 'contacts', 'counterparty'])
+  localStorage.setItem('atom.theme.current', 'A')
+  localStorage.setItem('rrcki-mail.modules', JSON.stringify({ chat: true, files: false, external: true, workflow: true }))
+  const expected = { ...fresh, chat: true, external: true }
+  assert.deepEqual(loadModulePrefs('a'), expected)
+  mod.migrateOtherModules([{ key: 'a', active: true }, { key: 'b', active: false }])
+  assert.deepEqual(loadModulePrefs('b'), expected)
+  localStorage.setItem('atom.theme.current', 'c')
+  mod.migrateOtherModules([{ key: 'a', active: true }, { key: 'c', active: false }])
+  assert.deepEqual(loadModulePrefs('c'), fresh)
 })
 
-test('отключённые необязательные исчезают из рейла, обязательные остаются', () => {
-  const prefs = { deck: false, chat: false, files: true, external: false }
-  assert.deepEqual(enabledModules(prefs), ['mail', 'calendar', 'contacts', 'counterparty', 'files'])
-})
-
-test('обязательные нельзя отключить', () => {
-  const prefs = { deck: false, chat: false, files: false, external: false }
-  for (const name of ['mail', 'calendar', 'contacts', 'counterparty']) {
-    assert.equal(moduleEnabled(name, prefs), true, name)
-  }
-  assert.equal(moduleEnabled('chat', prefs), false)
-})
-
-test('настройка сохраняется и читается', () => {
+test('документооборот работает независимо от сайтов и Nextcloud', () => {
   globalThis.localStorage = new Store()
-  saveModulePrefs({ deck: true, chat: false, files: false, external: false })
-  assert.deepEqual(loadModulePrefs(), { deck: true, chat: false, files: false, external: false })
+  saveModulePrefs('user', { ...fresh, workflow: true })
+  assert.deepEqual(enabledModules(loadModulePrefs('USER')), [...required, 'workflow'])
+  assert.deepEqual(loadModulePrefs('other'), fresh)
+  assert.ok(!moduleEnabled('external', loadModulePrefs('user')))
+  saveModulePrefs('user', { ...fresh, external: true })
+  assert.deepEqual(enabledModules(loadModulePrefs('user')), [...required, 'external'])
 })
 
-test('битые данные и лишние ключи не ломают настройки', () => {
+test('неизвестные и повреждённые значения не включают разделы', () => {
   globalThis.localStorage = new Store()
-  globalThis.localStorage.setItem('rrcki-mail.modules', '{не json')
-  assert.deepEqual(loadModulePrefs(), DEFAULT_PREFS)
+  localStorage.setItem('rrcki-mail.modules.v2.u', '{не json')
+  assert.deepEqual(loadModulePrefs('u'), fresh)
+  localStorage.setItem('rrcki-mail.modules.v2.u', JSON.stringify({ chat: 'false', workflow: 1, unknown: true }))
+  assert.deepEqual(loadModulePrefs('u'), fresh)
+})
 
-  globalThis.localStorage.setItem('rrcki-mail.modules', JSON.stringify({ chat: false, лишний: 1 }))
-  assert.deepEqual(loadModulePrefs(), { deck: false, chat: false, files: false, external: false })
+test('тема и ключи оформления сами по себе не включают фоновые запросы', () => {
+  globalThis.localStorage = new Store()
+  localStorage.setItem('atom.theme.current', 'first')
+  localStorage.setItem('rrcki-mail.threads', '1')
+  assert.deepEqual(loadModulePrefs('first'), fresh)
 })

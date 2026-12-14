@@ -3,6 +3,7 @@ export interface ExternalSite {
   id: string
   name: string
   url: string
+  favorite?: boolean
 }
 
 export const MAX_EXTERNAL_SITES = 20
@@ -48,7 +49,8 @@ export function loadExternalSites(account: string): ExternalSite[] {
       const url = typeof row.url === 'string' ? normalizeSiteUrl(row.url) : null
       if (!url || typeof row.id !== 'string' || !row.id) continue
       const name = typeof row.name === 'string' && row.name.trim() ? row.name.trim().slice(0, 80) : siteDisplayName(url)
-      out.push({ id: row.id, name, url })
+      if (out.some((s) => s.id === row.id || s.url === url)) continue
+      out.push({ id: row.id, name, url, ...(row.favorite === true ? { favorite: true } : {}) })
     }
     return out
   } catch {
@@ -56,12 +58,11 @@ export function loadExternalSites(account: string): ExternalSite[] {
   }
 }
 
-export function saveExternalSites(account: string, sites: ExternalSite[]): void {
+export function saveExternalSites(account: string, sites: ExternalSite[]): boolean {
   try {
     localStorage.setItem(key(account), JSON.stringify(sites.slice(0, MAX_EXTERNAL_SITES)))
-  } catch {
-    /* хранилище недоступно — список останется в памяти */
-  }
+  } catch { return false }
+  return true
 }
 
 export function newSiteId(): string {
@@ -82,4 +83,41 @@ export function panelBounds(rect: Pick<DOMRect, 'x' | 'y' | 'width' | 'height'>,
   const bottom = Math.floor(Math.min(h, y + height) * scale)
   if (left < 12 || top < 36 || right - left < 32 || bottom - top < 32) return null
   return [left, top, right - left, bottom - top]
+}
+
+// Адрес документооборота принадлежит почтовому профилю. Не зависит от каталога сайтов.
+const workflowKey = (account: string) => 'rrcki-mail.workflow.' + encodeURIComponent(account.toLowerCase())
+
+export function loadWorkflow(account: string): string {
+  try { return normalizeSiteUrl(localStorage.getItem(workflowKey(account)) ?? '') ?? '' }
+  catch { return '' }
+}
+
+export function saveWorkflow(account: string, address: string): boolean {
+  const url = normalizeSiteUrl(address)
+  if (address && !url) return false
+  try {
+    if (url) localStorage.setItem(workflowKey(account), url)
+    else localStorage.removeItem(workflowKey(account))
+    return true
+  } catch { return false }
+}
+
+export function visibleSites(sites: ExternalSite[], favoritesOnly: boolean) {
+  const favorites = sites.filter((s) => s.favorite)
+  return favoritesOnly ? favorites : [...favorites, ...sites.filter((s) => !s.favorite)]
+}
+
+export type SiteTabs = { ids: string[]; active: string | null }
+export function activateTab(tabs: SiteTabs, id: string | null): SiteTabs {
+  const ids = id && !tabs.ids.includes(id) ? [...tabs.ids, id] : tabs.ids
+  return { ids, active: id }
+}
+
+export function closeTab(tabs: SiteTabs, id: string): SiteTabs {
+  const index = tabs.ids.indexOf(id)
+  if (index < 0) return tabs
+  const ids = tabs.ids.filter((key) => key !== id)
+  const active = tabs.active === id ? ids[index] ?? ids[index - 1] ?? null : tabs.active
+  return { ids, active }
 }

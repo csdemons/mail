@@ -246,7 +246,7 @@ pub async fn site_panel(app: AppHandle, state: State<'_, AppState>, scope: MailS
     let _sites = state.site_windows.lock().await;
     let ctx = state.mail_ctx(&scope).await?;
     #[cfg(windows)]
-    { crate::site_panel::apply(&app, &ctx, &id, &action, &url, bounds) }
+    { crate::site_panel::apply(&app, &ctx, &id, &action, &url, bounds).await }
     #[cfg(not(windows))]
     {
         let _ = (app, ctx, id, action, url, bounds);

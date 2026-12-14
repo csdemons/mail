@@ -13,11 +13,12 @@ export interface ModuleControls {
 }
 
 export function useModulePrefs(
+  account: string,
   module: ModuleName,
   setModule: Dispatch<SetStateAction<ModuleName>>,
   setNotice: (text: string) => void,
 ) {
-  const [prefs, setPrefs] = useState<ModulePrefs>(loadModulePrefs)
+  const [prefs, setPrefs] = useState<ModulePrefs>(() => loadModulePrefs(account))
   const enabled = useMemo(() => enabledModules(prefs), [prefs])
 
   /** Переход в раздел: отключённый не открываем, а подсказываем, где включить. */
@@ -32,10 +33,10 @@ export function useModulePrefs(
   const update = useCallback((patch: Partial<Record<OptionalModule, boolean>>) => {
     setPrefs((prev) => {
       const next = { ...prev, ...patch }
-      saveModulePrefs(next)
+      saveModulePrefs(account, next)
       return next
     })
-  }, [])
+  }, [account])
 
   // Раздел выключили, пока он открыт, — возвращаемся в почту.
   useEffect(() => {

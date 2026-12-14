@@ -6,6 +6,7 @@ import ts from 'typescript'
 
 class Store {
   constructor() { this.map = new Map() }
+  removeItem(key) { this.map.delete(key) }
   getItem(key) { return this.map.has(key) ? this.map.get(key) : null }
   setItem(key, value) { this.map.set(key, String(value)) }
 }
@@ -113,4 +114,42 @@ test('панель открывается один раз, скрывается 
   assert.ok(calls.every(([s, id]) => s.session === '42' && s.key === 'profile' && id === 'panel1'))
   assert.equal(calls[0][3], url)
   assert.deepEqual(calls[1][4], [96, 120, 1065, 750])
+})
+
+test('повторное открытие выбирает существующую вкладку, закрытие выбирает соседнюю', () => {
+  let tabs = { ids: [], active: null }
+  for (const id of ['one', 'two', 'three', 'two']) tabs = mod.activateTab(tabs, id)
+  assert.deepEqual(tabs, { ids: ['one', 'two', 'three'], active: 'two' })
+  tabs = mod.closeTab(tabs, 'two')
+  assert.equal(tabs.active, 'three')
+  tabs = mod.closeTab(tabs, 'one')
+  assert.equal(tabs.active, 'three')
+  assert.deepEqual(mod.closeTab(tabs, 'three'), { ids: [], active: null })
+  assert.deepEqual(mod.activateTab(tabs, null), { ids: ['three'], active: null })
+})
+
+test('избранное в начале, старый список читается без преобразования, профили изолированы', () => {
+  globalThis.localStorage = new Store()
+  const a = { id: 'a', url: 'https://a.example.org/', name: 'A' }
+  const b = { id: 'b', url: 'https://b.example.org/', name: 'B', favorite: true }
+  mod.saveExternalSites('first', [a, b])
+  const loaded = mod.loadExternalSites('first')
+  assert.deepEqual(mod.visibleSites(loaded, false), [b, a])
+  assert.deepEqual(mod.visibleSites(loaded, true), [b])
+  assert.deepEqual(mod.loadExternalSites('second'), [])
+  assert.deepEqual(loaded, [a, b])
+})
+
+test('настройка и удаление адреса СЭД не затрагивают сайты и другие профили', () => {
+  globalThis.localStorage = new Store()
+  const url = 'https://docs.example.org/1c/'
+  assert.ok(mod.saveWorkflow('first', url))
+  assert.equal(mod.loadWorkflow('FIRST'), url)
+  assert.deepEqual(mod.loadExternalSites('first'), [])
+  assert.equal(mod.loadWorkflow('second'), '')
+  assert.ok(!mod.saveWorkflow('first', 'javascript:alert(1)'))
+  assert.ok(!mod.saveWorkflow('first', 'https://user:pass@example.org'))
+  assert.equal(mod.loadWorkflow('first'), url)
+  assert.ok(mod.saveWorkflow('first', ''))
+  assert.equal(mod.loadWorkflow('first'), '')
 })

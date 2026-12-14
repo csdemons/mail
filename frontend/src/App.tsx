@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Mail, Paperclip, PanelRightOpen, X } from 'lucide-react'
-
 import { api, errorText, messageKey, PAGE_SIZE } from './api'
 import type {
   Account, Contact, Draft, SignatureSet, MailFilter, MessageDetail, MessageSummary, Scheduled, Category, UnifiedFilters, UnifiedRole } from './types'
@@ -134,7 +133,7 @@ export default function App({ scope, account, initialNotice, onLogout, onLock, o
   const pool = searchResults ?? messages
 
   const [module, setModule] = useState<ModuleName>(saved?.module ?? 'mail')
-  const { controls: moduleControls, enabled: railModules, switchModule } = useModulePrefs(module, setModule, setNotice)
+  const { controls: moduleControls, enabled: railModules, switchModule } = useModulePrefs(scope.key, module, setModule, setNotice)
   usePersonalTheme(viewKey)
   // История взаимодействия: открытая организация (домен адреса).
   const [cpDomain, setCpDomain] = useState<string | null>(null)
@@ -538,7 +537,8 @@ export default function App({ scope, account, initialNotice, onLogout, onLock, o
         )}
         {module === 'deck' && ncStatus?.connected && <DeckView onNotice={setNotice} focus={deckFocus} onOpenMail={openMailById} onOpenFolder={(path) => openFound({ kind: 'file', f: { path, name: '', isDir: true, size: 0, modified: '', mime: '', fileId: null, shared: false, favorite: false, canWrite: true } })} onOpenOrg={openHistory} />}
         {module === 'chat' && ncStatus?.connected && <TalkView key={delivery.key} model={delivery} onUnread={setChatUnread} onNotice={setNotice} focus={talkFocus} onWrite={(address) => composeTo(address)} />}
-        {module === 'files' && ncStatus?.connected && <FilesView onNotice={setNotice} onSendLinks={sendLinks} focus={filesFocus} />}{module === 'external' && <ExternalSitesView key={scope.session} scope={scope} onNotice={setNotice} />}
+        {module === 'files' && ncStatus?.connected && <FilesView onNotice={setNotice} onSendLinks={sendLinks} focus={filesFocus} />}
+        <ExternalSitesView key={scope.session} scope={scope} module={module} prefs={moduleControls.prefs} onNotice={setNotice} />
         {module === 'contacts' && (
           <ContactsView
             onLoaded={(list) => { setContacts(list); contactsRequested.current = true }}

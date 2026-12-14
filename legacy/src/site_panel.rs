@@ -7,7 +7,7 @@ use tauri::AppHandle;
 
 pub(crate) fn close_all(_app: &AppHandle) {}
 
-pub(crate) fn apply(
+pub(crate) async fn apply(
     _app: &AppHandle,
     _ctx: &AccountCtx,
     _id: &str,

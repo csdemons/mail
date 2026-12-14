@@ -1,21 +1,9 @@
-// Какие разделы показывать в левой панели. Почта, календарь, контакты и контрагенты
-// нужны всегда: без них не работают письма, встречи и адресная книга. Чат, задачи
-// и файлы по умолчанию выключены — включаются в настройках; значки убираются, фоновые проверки чата прекращаются.
-// Настройка хранится на этом компьютере.
 import type { ModuleName } from './viewContext'
 
-export type OptionalModule = 'deck' | 'chat' | 'files' | 'external'
-
-export interface ModulePrefs {
-  deck: boolean
-  chat: boolean
-  files: boolean
-  external: boolean
-}
-
-/** Порядок значков в рейле: почта первой, файлы последними. */
 export const REQUIRED_MODULES: ModuleName[] = ['mail', 'calendar', 'contacts', 'counterparty']
-export const OPTIONAL_MODULES: OptionalModule[] = ['deck', 'chat', 'files', 'external']
+export const OPTIONAL_MODULES = ['deck', 'chat', 'files', 'workflow', 'external'] as const
+export type OptionalModule = typeof OPTIONAL_MODULES[number]
+export type ModulePrefs = Record<OptionalModule, boolean>
 
 export const MODULE_LABELS: Record<ModuleName, string> = {
   mail: 'Почта',
@@ -25,93 +13,73 @@ export const MODULE_LABELS: Record<ModuleName, string> = {
   deck: 'Задачи',
   chat: 'Чат',
   files: 'Файлы',
+  workflow: 'Документооборот',
   external: 'Внешние сайты',
 }
 
-/** Новые пользователи: дополнительные разделы выключены до включения в настройках. */
-export const DEFAULT_PREFS: ModulePrefs = { deck: false, chat: false, files: false, external: false }
+export const DEFAULT_PREFS: ModulePrefs = { deck: false, chat: false, files: false, workflow: false, external: false }
+const OLD_KEY = 'rrcki-mail.modules'
+const MIGRATED = OLD_KEY + '.profiles.v2'
+const keyFor = (account: string) => OLD_KEY + '.v2.' + encodeURIComponent(account.toLowerCase())
 
-/** Как было до этого выпуска: у существующих пользователей ничего не отключаем. */
-const LEGACY_PREFS: ModulePrefs = { deck: true, chat: true, files: true, external: false }
-
-const KEY = 'rrcki-mail.modules'
-const MIGRATED = 'rrcki-mail.modules.migrated'
-/** Признаки того, что программой уже пользовались до появления выключенных по умолчанию разделов. */
-const LEGACY_KEYS = [
-  'atom.theme.current',
-  'rrcki-mail.theme',
-  'rrcki-mail.threads',
-  'rrcki-mail.unified-open',
-  'rrcki-mail.views-open',
-  'rrcki-mail.deck-board',
-  'atom.deck.view',
-  'atom.talk.people',
-  'atom.talk.translate-to',
-]
-
-function savedPrefs(): ModulePrefs | null {
+function read(key: string): ModulePrefs | null {
   try {
-    const raw = localStorage.getItem(KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return null
     const saved: unknown = JSON.parse(raw)
     if (!saved || typeof saved !== 'object') return null
     const prefs = { ...DEFAULT_PREFS }
-    let found = false
     for (const name of OPTIONAL_MODULES) {
+      // В общем ключе предыдущих версий документооборота ещё не было.
+      if (name === 'workflow' && key === OLD_KEY) continue
       const value = (saved as Record<string, unknown>)[name]
-      if (typeof value === 'boolean') {
-        prefs[name] = value
-        found = true
-      }
+      if (typeof value === 'boolean') prefs[name] = value
     }
-    return found ? prefs : null
+    return prefs
   } catch {
     return null
   }
 }
 
-/** Была ли программа установлена до этого выпуска (тогда оставляем разделы включёнными). */
-function legacyInstall(): boolean {
+/** До первого обновления список разделов был общим. Переносим его только знакомым профилям. */
+export function loadModulePrefs(account: string): ModulePrefs {
   try {
-    if (LEGACY_KEYS.some((k) => localStorage.getItem(k) !== null)) return true
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const k = localStorage.key(i)
-      if (k && k !== KEY && k !== MIGRATED && (k.startsWith('rrcki-mail.') || k.startsWith('atom.'))) return true
-    }
-  } catch {
-    /* хранилище недоступно — новый пользователь */
-  }
-  return false
-}
-
-export function loadModulePrefs(): ModulePrefs {
-  try {
-    const saved = savedPrefs()
+    const key = keyFor(account)
+    const saved = read(key)
     if (saved) return saved
-    const prefs = legacyInstall() ? { ...LEGACY_PREFS } : { ...DEFAULT_PREFS }
-    // Фиксируем выбор один раз: дальнейшие выпуски не должны менять уже настроенное.
-    localStorage.setItem(KEY, JSON.stringify(prefs))
-    localStorage.setItem(MIGRATED, '1')
+    const previous = localStorage.getItem('atom.theme.current')
+    const existing = previous && previous.toLowerCase() === account.toLowerCase() && !localStorage.getItem(MIGRATED)
+    const prefs = (existing && read(OLD_KEY)) || { ...DEFAULT_PREFS }
+    localStorage.setItem(key, JSON.stringify(prefs))
     return prefs
   } catch {
     return { ...DEFAULT_PREFS }
   }
 }
 
-export function saveModulePrefs(prefs: ModulePrefs): void {
+/** Используем первый штатный список учётных записей, без нового запроса паролей. */
+export function migrateOtherModules(accounts: { key: string; active: boolean }[]) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(prefs))
+    if (localStorage.getItem(MIGRATED) || !accounts.some((a) => a.active)) return
+    const old = read(OLD_KEY)
+    if (old) for (const a of accounts) {
+      if (!a.active && localStorage.getItem(keyFor(a.key)) === null) {
+        localStorage.setItem(keyFor(a.key), JSON.stringify(old))
+      }
+    }
     localStorage.setItem(MIGRATED, '1')
-  } catch {
-    /* хранилище недоступно — разделы останутся как были */
-  }
+  } catch { /* при недоступном хранилище разделы закрыты по умолчанию */ }
 }
-/** Разделы для рейла: обязательные всегда, необязательные — по настройке. */
+
+export function saveModulePrefs(account: string, prefs: ModulePrefs): void {
+  try { localStorage.setItem(keyFor(account), JSON.stringify(prefs)) }
+  catch { /* текущий выбор останется в памяти */ }
+}
+
 export function enabledModules(prefs: ModulePrefs): ModuleName[] {
   return [...REQUIRED_MODULES, ...OPTIONAL_MODULES.filter((name) => prefs[name])]
 }
 
 export function moduleEnabled(name: ModuleName, prefs: ModulePrefs): boolean {
-  if (REQUIRED_MODULES.includes(name)) return true
-  return prefs[name as OptionalModule] === true
+  return REQUIRED_MODULES.includes(name) || prefs[name as OptionalModule] === true
 }
