@@ -14,6 +14,8 @@ import { dayKey, dayLabel, shouldGroup, unreadAnchorOf } from './talkFeed'
 
 /** Лента сообщений беседы: даты, «Новые сообщения», группировка, кнопка «вниз». */
 export interface TalkMessageListProps {
+  selected: TalkMessage[]
+  toggle: (id: number, range?: boolean) => void
   listRef: React.RefObject<HTMLDivElement>
   /** Открыть ветку (Talk 22); нет — ветки сервер не поддерживает. */
   openThread?: (id: number) => void
@@ -44,7 +46,7 @@ export interface TalkMessageListProps {
   setReactFull: React.Dispatch<React.SetStateAction<boolean>>
 }
 
-export default function TalkMessageList({ listRef, openThread, stickToBottom, loading, messages, hasOlder, olderBusy, loadOlder, flash, messageMenu, room, person, notify, openFile, saveFile, react, readMark, setReactFor, reactFor, setReplyTo, setEditing, inputRef, setCardFrom, startEdit, remove, reactFull, setReactFull }: TalkMessageListProps) {
+export default function TalkMessageList({ selected, toggle, listRef, openThread, stickToBottom, loading, messages, hasOlder, olderBusy, loadOlder, flash, messageMenu, room, person, notify, openFile, saveFile, react, readMark, setReactFor, reactFor, setReplyTo, setEditing, inputRef, setCardFrom, startEdit, remove, reactFull, setReactFull }: TalkMessageListProps) {
   const [atBottom, setAtBottom] = useState(true)
   // Границу непрочитанного фиксируем один раз при открытии беседы: иначе она
   // «уезжает» вслед за отметкой прочтения, пока пользователь читает.
@@ -74,6 +76,7 @@ export default function TalkMessageList({ listRef, openThread, stickToBottom, lo
       {loading && messages.length === 0 && <SkeletonChat />}
       {hasOlder && !loading && <button className="text-button talk-older" disabled={olderBusy} onClick={() => void loadOlder()}>{olderBusy ? 'Загрузка…' : 'Показать более ранние сообщения'}</button>}
       {messages.map((m, i) => {
+        const checked = selected.some((s) => s.id === m.id)
         const prev = messages[i - 1]
         const showDate = !prev || dayKey(prev.timestamp) !== dayKey(m.timestamp)
         const grouped = Boolean(prev) && shouldGroup(prev, m)
@@ -85,8 +88,15 @@ export default function TalkMessageList({ listRef, openThread, stickToBottom, lo
             {m.system ? (
               <div className="talk-system">{m.text} · {timeOf(m.timestamp)}</div>
             ) : (
-              <div className={`talk-msg ${m.own ? 'own' : ''} ${grouped ? 'grouped' : ''} ${m.deleted ? 'deleted' : ''} ${flash === m.id ? 'flash' : ''}`} data-id={m.id}
+              <div className={`talk-msg ${m.own ? 'own' : ''} ${grouped ? 'grouped' : ''} ${m.deleted ? 'deleted' : ''} ${flash === m.id ? 'flash' : ''}`} data-id={m.id} data-selected={checked}
+                onClickCapture={(e) => {
+                  if (m.deleted || !(selected.length || e.ctrlKey || e.metaKey)) return
+                  if ((e.target as Element).closest('.talk-select') || window.getSelection()?.toString().trim()) return
+                  e.preventDefault(); e.stopPropagation(); toggle(m.id, e.shiftKey)
+                }}
                 onContextMenu={(e) => { const items = messageMenu(m, room); if (items.length) openContextMenu(e, items) }}>
+                {selected.length > 0 && !m.deleted && <input className="talk-select" type="checkbox" checked={checked}
+                  aria-label={`Выбрать сообщение ${m.author}`} readOnly onClick={(e) => toggle(m.id, e.shiftKey)} />}
                 {!m.own && !grouped && <span className="talk-author-avatar" role="button" tabIndex={-1} title={m.author} onClick={(e) => m.authorId && openContextMenu(e, personMenu(m.authorId, m.author, person, { inDirect: room.kind === 1 }))}><Avatar id={m.authorId} name={m.author} /></span>}
                 <div className="talk-bubble">
                   {!m.own && !grouped && <button type="button" className="talk-author" onClick={(e) => m.authorId && openContextMenu(e, personMenu(m.authorId, m.author, person, { inDirect: room.kind === 1 }))}>{m.author}</button>}
@@ -131,7 +141,7 @@ export default function TalkMessageList({ listRef, openThread, stickToBottom, lo
                     {m.own && !m.deleted && (m.id <= readMark
                       ? <CheckCheck size={14} className="talk-tick read" aria-label="Прочитано" />
                       : <Check size={14} className="talk-tick" aria-label="Отправлено" />)}</div>
-                  {!room.readOnly && !m.deleted && (
+                  {!selected.length && !room.readOnly && !m.deleted && (
                     <div className="talk-actions">
                       <button aria-label="Реакция" title="Реакция" onClick={() => setReactFor(reactFor === m.id ? null : m.id)}><SmilePlus size={14} /></button>
                       <button aria-label="Ответить" title="Ответить" onClick={() => { setReplyTo(m); setEditing(null); inputRef.current?.focus() }}><CornerUpLeft size={14} /></button>

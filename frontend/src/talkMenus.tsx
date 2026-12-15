@@ -1,10 +1,11 @@
 // Контекстные меню чата: сообщения и беседы.
 import type { RefObject } from 'react'
 import {
-  AlarmClock, Bell, BellOff, Copy, CornerUpLeft, Download, ExternalLink, Forward, KanbanSquare, LogOut, MailOpen, Pencil, Pin, PinOff,
+  AlarmClock, CheckSquare, Bell, BellOff, Copy, CornerUpLeft, Download, ExternalLink, Forward, KanbanSquare, LogOut, MailOpen, Pencil, Pin, PinOff,
   Settings2, Star, Trash2, Users, Wallpaper as WallpaperIcon, Phone, PhoneOff, CircleAlert, Lock, Archive, MessagesSquare, Languages, CalendarPlus, Sparkles,
 } from 'lucide-react'
 
+import { fragment } from './talkSelection'
 import { api, errorText } from './api'
 import { QUICK_REACTIONS } from './Emoji'
 import type { MenuItem } from './PopupMenu'
@@ -19,6 +20,8 @@ export interface MessageMenuActions {
   setEditing: (m: TalkMessage | null) => void
   inputRef: RefObject<HTMLTextAreaElement>
   copyText: (text: string, what?: string) => void
+  toggle: (id: number) => void
+  quote?: (body: string, author: string) => void
   setForwarding: (m: TalkMessage) => void
   setCardFrom: (m: TalkMessage) => void
   /** Закреплённые в беседе — по ним видно, закреплено ли сообщение. */
@@ -57,12 +60,14 @@ export function messageMenu(m: TalkMessage, r: TalkRoom, a: MessageMenuActions):
   const { react, setReactFor, setReactFull, setReplyTo, setEditing, inputRef, copyText, setForwarding, setCardFrom, pinned, setPinFor, unpin, setRemindFor, person, openFile, saveFile, startEdit, remove, openThread, translate } = a
   if (m.system) return []
   const canWrite = !r.readOnly && !m.deleted
-  const sel = window.getSelection()?.toString() ?? ''
+  const sel = fragment(m.id)
   const items: MenuItem[] = []
   if (canWrite) {
     items.push({ custom: <>{QUICK_REACTIONS.map((e) => <button key={e} type="button" aria-label={`Реакция ${e}`} onClick={() => void react(m, e)}>{e}</button>)}<button type="button" aria-label="Другая реакция" title="Все эмодзи" onClick={() => { setReactFor(m.id); setReactFull(true) }}>＋</button></> })
     items.push({ label: 'Ответить', icon: <CornerUpLeft size={15} />, onClick: () => { setReplyTo(m); setEditing(null); inputRef.current?.focus() } })
   }
+  if (canWrite && sel && a.quote) items.push({ label: 'Цитировать выделенное', icon: <CornerUpLeft size={15} />, onClick: () => a.quote?.(sel, m.author) })
+  if (!m.deleted) items.push({ label: 'Выбрать сообщение', icon: <CheckSquare size={15} />, onClick: () => a.toggle(m.id) })
   if (sel.trim()) items.push({ label: 'Копировать выделенное', icon: <Copy size={15} />, onClick: () => copyText(sel) })
   if (translate && m.text && !m.deleted) items.push({ label: 'Перевести…', icon: <Languages size={15} />, onClick: () => translate(m) })
   if (m.text && !m.deleted) items.push({ label: 'Копировать текст', icon: <Copy size={15} />, onClick: () => copyText(m.text) })

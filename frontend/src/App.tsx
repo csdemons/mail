@@ -217,7 +217,7 @@ export default function App({ scope, account, initialNotice, onLogout, onLock, o
   moduleRef.current = module
   useEffect(() => { api.notifyPollSecs().then((s) => { pollSecs.current = Math.max(5, s) }).catch(() => undefined) }, [])
   useDueReminders(setNotice, pollSecs)
-  const { ringing, dismissCall } = useChatNotifications(Boolean(ncStatus?.connected) && moduleControls.prefs.chat, moduleRef, prefsRef, setChatUnread, setNotice, delivery.key)
+  const { ringing, dismissCall } = useChatNotifications(Boolean(ncStatus?.connected) && moduleControls.prefs.chat, moduleRef, prefsRef, setChatUnread, setNotice, delivery)
   useZoomShortcuts()
   const switchAccount = (key: string, open?: MessageSummary) => { setNotice('Переключение учётной записи…'); void onSwitch(key, open).then((err) => { if (err) setNotice(err) }) }
   const [unified, setUnified] = useState<UnifiedRole | null>(saved?.unified ?? null)

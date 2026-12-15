@@ -16,7 +16,7 @@ export interface PollTimers {
 
 export interface PollLoop {
   /** Проверить при первой возможности: окно вернулось в фокус или появилось на экране. */
-  wake(): void
+  wake(force?: boolean): void
   /** Остановить цикл: следующий таймер не планируется, идущая проверка уже ничего не запустит. */
   stop(): void
 }
@@ -60,12 +60,12 @@ export function createPollLoop(check: PollCheck, timers: PollTimers, now: () => 
     }
   }
 
-  function wake() {
+  function wake(force = false) {
     if (stopped) return
     if (running) {
       // Идёт проверка, начатая этим же событием (пара focus + visibilitychange), — повтор не нужен.
       // Проверка, начатая раньше, могла застать старое состояние, поэтому нужен один повтор.
-      if (now() - startedAt >= WAKE_BURST_MS) again = true
+      if (force || now() - startedAt >= WAKE_BURST_MS) again = true
       return
     }
     if (timer !== undefined) { timers.clearTimeout(timer); timer = undefined }

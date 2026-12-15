@@ -1,0 +1,17 @@
+.talk-batch, .talk-typing { position: relative; flex: none; background: var(--surface); padding: 6px 12px; }
+.talk-batch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.talk-batch .icon-button { margin-left: auto; }
+.talk-batch .text-button { display: inline-flex; gap: 5px; align-items: center; }
+.talk-msg[data-selected=true] .talk-bubble { outline: 2px solid var(--blue); outline-offset: 1px; }
+.talk-msg .talk-select { align-self: center; flex: 0 0 17px; width: 17px; height: 17px; cursor: pointer; accent-color: var(--blue); }
+.talk-typing { color: var(--blue); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.talk-text blockquote { margin: 0 0 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.talk-forward .message-row { display: flex; flex: none; align-items: center; gap: 10px; padding: 7px; }
+.talk-forward .message-row[aria-pressed=true] { color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.talk-forward .message-row .sender-name { flex: 1; text-align: left; }
+.talk-forward .talk-user-list { min-height: 85px; gap: 3px; }
+.talk-forward input[aria-label="Комментарий"] { border-radius: 8px; padding: 9px; border: 1px solid var(--line); background: var(--surface); color: inherit; }
+.talk-forward-preview { max-height: 92px; overflow: auto; padding-left: 9px; border-left: 3px solid var(--blue); font-size: 13px; }
+.talk-forward-preview > div { white-space: pre-line; overflow-wrap: anywhere; padding: 2px 0; }
+.talk-forward small { overflow-wrap: anywhere; }
+.talk-forward small[role=status] { color: var(--muted); }

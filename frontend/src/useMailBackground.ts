@@ -10,6 +10,8 @@ import type { TalkRoom } from './types'
 import { currentRooms, currentServerRooms, refreshRooms, resetRooms, roomsAge, subscribeRooms } from './talkRoomsStore'
 import { observeTalkRoom, type TalkRoomSeen } from './talkNotificationState'
 import { zoomStep } from './appearance'
+import { watchPush } from './talkEvents'
+import type { ChatDelivery } from './chatDelivery'
 import { createPollLoop } from './pollLoop'
 
 /** Напоминания по флажкам со сроком: проверка раз в 2 минуты (и при запуске). */
@@ -80,8 +82,9 @@ export function useChatNotifications(
   prefsRef: MutableRefObject<NotifyPrefs>,
   setChatUnread: (n: number) => void,
   setNotice: (text: string) => void,
-  connectionKey: string,
+  delivery: ChatDelivery,
 ) {
+  const connectionKey = delivery.key
   const roomSeen = useRef(new Map<string, TalkRoomSeen>())
   // Звонки, о которых уже сообщили (беседа:начало) — второй раз не звоним.
   const callsSeen = useRef(new Set<string>())
@@ -134,6 +137,7 @@ export function useChatNotifications(
   useEffect(() => {
     if (!connected) return
     let stopped = false
+    let pushed = false
     let etag = ''
     let available = true
     // Приложения уведомлений нет — проверить снова через минуту, затем реже (до 10 минут):
@@ -143,11 +147,14 @@ export function useChatNotifications(
     const loop = createPollLoop(async () => {
       const front = appInFront()
       let plan = pollPlan(front, moduleRef.current === 'chat', available)
-      let changed = false
+      const force = pushed
+      pushed = false
+      let changed = force
       try {
         if (!available && Date.now() > retryAt) available = true
         if (available) {
           const n = await api.ncNotifications(etag)
+          if (stopped) return 60000
           available = n.available
           if (!available) { retryAt = Date.now() + retryMs; retryMs = Math.min(retryMs * 2, 600_000) } else retryMs = 60_000
           if (n.changed) {
@@ -157,7 +164,7 @@ export function useChatNotifications(
           }
           plan = pollPlan(front, moduleRef.current === 'chat', available)
         }
-        if (!stopped && (changed || roomsAge() >= plan.rooms * 1000)) await refreshRooms(2000)
+        if (!stopped && (changed || roomsAge() >= plan.rooms * 1000)) await refreshRooms(force ? 0 : 2000)
       } catch { /* сеть — попробуем в следующий раз */ }
       return (plan.notifications || plan.rooms) * 1000
     }, {
@@ -165,17 +172,19 @@ export function useChatNotifications(
       clearTimeout: (id) => window.clearTimeout(id),
     })
     loop.wake()
+    const unwatch = watchPush(delivery, () => { pushed = true; loop.wake(true) })
     // Вернулись в программу — сразу проверить, не дожидаясь редкого «фонового» срока.
     const wake = () => { if (appInFront()) loop.wake() }
     window.addEventListener('focus', wake)
     document.addEventListener('visibilitychange', wake)
     return () => {
       stopped = true
+      unwatch()
       loop.stop()
       window.removeEventListener('focus', wake)
       document.removeEventListener('visibilitychange', wake)
     }
-  }, [connected, connectionKey])
+  }, [connected, delivery])
 
   /** Звонок отвечен или отклонён: карточку убрать, уведомление о нём — и на сервере (на других устройствах тоже). */
   function dismissCall() {

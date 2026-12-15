@@ -131,6 +131,7 @@ pub struct AccountCtx {
     calendars: Mutex<Option<Vec<dav::Collection>>>,
     books: Mutex<Option<Vec<dav::Collection>>>,
     /// Подключение к Nextcloud: учётные данные и ID пользователя.
+    talk_live: talk_live::Live,
     nc: Mutex<Option<(nextcloud::NcCreds, String)>>,
     /// Незавершённый вход через браузер (Login Flow v2).
     nc_flow: Mutex<Option<(url::Url, nextcloud::LoginFlow)>>,
@@ -164,6 +165,7 @@ impl AccountCtx {
         AccountCtx {
             scope: MailScope { key: key.clone(), session: session.to_string() },
             key,
+            talk_live: Default::default(),
             nc: Mutex::new(load_nc(&profile)),
             creds,
             profile: Mutex::new(profile),
@@ -223,6 +225,7 @@ impl AccountCtx {
             let _ = tokio::task::spawn_blocking(move || st.close()).await;
         }
         *self.nc.lock().await = None;
+        self.talk_live.clear().await;
         *self.nc_flow.lock().await = None;
         *self.calendars.lock().await = None;
         *self.books.lock().await = None;
@@ -528,6 +531,9 @@ pub(crate) mod calendar;
 pub(crate) mod cloud;
 pub(crate) mod talk;
 pub(crate) mod talk_local;
+mod talk_push;
+mod talk_live;
+mod talk_forward;
 pub(crate) mod deck;
 pub(crate) mod files;
 pub(crate) mod system;
