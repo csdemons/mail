@@ -162,3 +162,79 @@ test('после прямой отправки удаляем старую по�
   await setImmediate()
   assert.equal(calls.at(-1).draft.text, 'next')
 })
+
+const { toggleIds, forwardPlan, forwardSteps, quote } = await moduleFrom('talkSelection.ts')
+const { typingLabel, updateWriters, watchPush } = await moduleFrom('talkEvents.ts')
+const msgs = [1, 2, 3].map((id) => ({ id, author: 'Тест', authorId: 'u', text: 'текст ' + id, files: [] }))
+
+test('диапазон с Shift не включает служебные и удалённые сообщения', () => {
+  const withSystem = [msgs[0], { id: 4, system: true }, { id: 5, deleted: true }, ...msgs.slice(1)]
+  assert.deepEqual(toggleIds([3], 1, 3, withSystem), [1, 2, 3])
+  assert.deepEqual(toggleIds([1, 2], 2, null, msgs), [1])
+})
+
+test('цитата не превращает упоминания исходного сообщения в новые вызовы', () => {
+  assert.equal(quote('один\nдва', 'Имя'), '> Имя:\n> один\n> два\n\n')
+  assert.ok(!quote('@all', 'Имя').includes('@all'))
+})
+
+test('несколько бесед, файлы и комментарий в конце каждой серии, без путей в IPC', () => {
+  const files = ['7', '8'].map((id) => ({ id, path: 'example/' + id }))
+  const steps = forwardPlan('src', [msgs[0], { ...msgs[1], files, voice: true }], ['x', 'y', 'x'], 'готово')
+  assert.deepEqual(steps.map((s) => s.target), ['x', 'x', 'x', 'x', 'y', 'y', 'y', 'y'])
+  assert.deepEqual(steps.map((s) => s.source?.part), [0, 0, 1, undefined, 0, 0, 1, undefined])
+  assert.equal(steps[7].comment, 'готово')
+  assert.equal(JSON.stringify(steps).includes('example/'), false)
+})
+
+test('нет частичной серии при заведомо недоступном вложении, опросе или исчезающем сообщении', () => {
+  for (const patch of [{ files: [{ id: '1', path: null }] }, { deleted: true }, { system: true }, { expires: 123 }, { poll: {} }]) {
+    assert.throws(() => forwardPlan('s', [msgs[0], { ...msgs[1], ...patch }], ['t'], ''))
+  }
+})
+
+test('пересылка останавливается на первом неподтверждённом POST', async () => {
+  const steps = forwardPlan('s', msgs, ['a', 'b'], '')
+  const started = [], done = []
+  await assert.rejects(forwardSteps(steps, async (s) => {
+    started.push(s.source.id)
+    if (s.source.id === 2) throw Error('timeout')
+  }, (n) => done.push(n), () => false))
+  assert.deepEqual(started, [1, 2])
+  assert.deepEqual(done, [1])
+})
+
+test('после закрытия диалога не отправляется следующий элемент', async () => {
+  const steps = forwardPlan('s', msgs, ['a'], '')
+  let done = 0
+  await forwardSteps(steps, async () => {}, (n) => { done = n }, () => done !== 0)
+  assert.equal(done, 1)
+})
+
+test('индикатор снимается по stop, выходу участника или тайм-ауту', () => {
+  const a = { name: 'А', key: 'a', active: true }
+  const b = { name: 'Б', key: 'b', active: true }
+  const writers = updateWriters(new Map(), 10, { online: ['a','b'], events: [a,b,{ ...a, key: 'unknown' }] })
+  assert.equal(writers.size, 2)
+  assert.equal(typingLabel(writers), 'А, Б печатают…')
+  assert.equal(typingLabel(updateWriters(writers, 100, { online: ['b'], events: [] })), 'Б печатает…')
+  assert.equal(typingLabel(updateWriters(writers, 200, { online: ['a','b'], events: [{...a, active: false}] })), 'Б печатает…')
+  assert.equal(typingLabel(updateWriters(writers, 12011)), '')
+})
+
+test('push пробуждает проверку один раз, после отключения раздела ответ игнорируется', async () => {
+  for (const early of [false, true]) {
+    let finish, wakes = 0
+    const calls = []
+    const stop = watchPush({ live: (id, e) => {
+      calls.push(e.op)
+      return e.op === 'watch' ? new Promise((ok) => { finish = ok }) : Promise.resolve('off')
+    } }, () => { wakes++ })
+    if (early) stop()
+    finish('changed')
+    await setImmediate()
+    if (!early) stop()
+    assert.equal(wakes, early ? 0 : 1)
+    assert.deepEqual(calls, ['watch', 'stop'])
+  }
+})

@@ -1319,6 +1319,7 @@ try:
     ctx(talk_msg('посмотри')); ctx_pick('Переслать…')
     fwd = wait(d, '.modal-backdrop [aria-label="Переслать сообщение"]')
     [b for b in fwd.find_elements(By.CSS_SELECTOR, '.message-row') if 'Иванов Иван' in b.get_attribute('textContent')][0].click()
+    fwd.find_element(By.CSS_SELECTOR, '.settings-actions .primary-button').click()
     W(d, 15).until(lambda d: any(m['message'].startswith('↪ ') and 'посмотри' in m['message'] for m in nc_mock('GET', '/test/state')['messages']['dm-ivanov']))
     ok('chat: right-click menu (reply, copy, forward, edit, delete, reactions); default web menu suppressed; forward to another chat')
 

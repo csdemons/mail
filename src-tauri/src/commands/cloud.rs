@@ -126,6 +126,7 @@ pub(crate) async fn nc_save(app: &AppHandle, ctx: &AccountCtx, creds: nextcloud:
         log::warn!("nextcloud keyring: {e}");
     }
     *ctx.nc.lock().await = Some((creds, uid));
+    ctx.talk_live.clear().await;
     Ok(nc_status_of(ctx).await)
 }
 
@@ -199,6 +200,7 @@ pub async fn nc_disconnect(app: AppHandle, state: State<'_, AppState>) -> Result
     host::close_account_windows(&app);
     forget_web_profile(&app, &ctx.key);
     *ctx.nc_flow.lock().await = None;
+    ctx.talk_live.clear().await;
     if let Some((creds, uid)) = ctx.nc.lock().await.take() {
         if let Ok(client) = nextcloud::Nc::new(creds.clone(), &uid) {
             client.revoke().await;

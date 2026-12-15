@@ -41,9 +41,11 @@ function inline(text: string, key: string): ReactNode[] {
 const ONLY_EMOJI = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*\s*){1,3}$/u
 
 export default function TalkText({ text }: { text: string }) {
-  const parts = text.split(/```\n?/)
+  const quoted = /^(?:> [^\n]*\n)+\n/.exec(text)?.[0]
+  const parts = text.slice(quoted?.length ?? 0).split(/```\n?/)
   return (
     <div className={`talk-text ${ONLY_EMOJI.test(text.trim()) ? 'talk-big-emoji' : ''}`}>
+      {quoted && <blockquote className="talk-quote">{quoted.replace(/^> /gm, '').trimEnd()}</blockquote>}
       {parts.map((p, n) => (n % 2 === 1
         ? <pre key={n} className="talk-code">{p.replace(/\n$/, '')}</pre>
         : <span key={n}>{inline(p, String(n))}</span>))}

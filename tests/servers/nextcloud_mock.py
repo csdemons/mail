@@ -1083,7 +1083,8 @@ class H(BaseHTTPRequestHandler):
                         lock.wait(deadline - time.time())
                     msgs = [m for m in state['messages'][token] if m['id'] > last][:limit]
                 else:
-                    older = [m for m in state['messages'][token] if not last or m['id'] < last]
+                    older = [m for m in state['messages'][token] if not last or m['id'] < last
+                             or (q.get('includeLastKnown') == '1' and m['id'] == last)]
                     msgs = list(reversed(older[-limit:]))  # история приходит от новых к старым
                 if msgs and q.get('setReadMarker', '1') == '1':
                     state['read'][token] = max(state['read'][token], max(m['id'] for m in msgs))

@@ -11,6 +11,8 @@ pub(super) fn identity(c: &nextcloud::NcCreds, uid: &str) -> String {
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Action {
+    Live { owner: String, event: talk_live::Event },
+    Forward { target: String, source: Option<talk_forward::Source>, comment: String },
     List,
     Rooms,
     Open { token: String },
@@ -29,7 +31,7 @@ async fn storage(ctx: &AccountCtx) -> Option<Arc<store::Store>> {
     local(ctx).await.filter(|s| s.chat_enabled())
 }
 
-async fn current(ctx: &AccountCtx, id: &str) -> Result<()> {
+pub(super) async fn current(ctx: &AccountCtx, id: &str) -> Result<()> {
     if !ctx.is_closed() && ctx.nc.lock().await.as_ref().is_some_and(|(c, uid)| identity(c, uid) == id) {
         Ok(())
     } else { Err(AppError::NotLoggedIn) }
@@ -112,6 +114,20 @@ async fn flush(ctx: &AccountCtx, st: Arc<store::Store>, id: String) -> Result<Va
 pub async fn talk_local(state: State<'_, AppState>, scope: MailScope, chat_id: String, action: Action) -> Result<Value> {
     let ctx = state.mail_ctx(&scope).await?;
     current(&ctx, &chat_id).await?;
+    // Сетевые действия работают и при запрете локального хранилища.
+    let action = match action {
+        Action::Live { owner, event } => {
+            let value = ctx.talk_live.event(&ctx, &chat_id, owner, event).await?;
+            current(&ctx, &chat_id).await?;
+            return Ok(value);
+        }
+        Action::Forward { target, source, comment } => {
+            let value = talk_forward::send(&ctx, &chat_id, target, source, comment).await?;
+            current(&ctx, &chat_id).await?;
+            return Ok(value);
+        }
+        local => local,
+    };
     let Some(st) = storage(&ctx).await else {
         return match action {
             Action::List | Action::Rooms | Action::Open { .. } => Ok(Value::Null),
@@ -149,7 +165,7 @@ pub async fn talk_local(state: State<'_, AppState>, scope: MailScope, chat_id: S
                 d.resolve(&target, retry)?;
                 Ok(json!(d.items))
             }),
-            Action::Flush => unreachable!(),
+            Action::Live { .. } | Action::Forward { .. } | Action::Flush => unreachable!(),
         }).await?
     };
     current(&ctx, &chat_id).await?;

@@ -4,7 +4,7 @@ import { api, errorText, TYPING_PAUSE_MS } from './api'
 import Avatar from './Avatar'
 import { openContextMenu, type MenuItem } from './PopupMenu'
 import { SkeletonRows } from './Skeleton'
-import type { NcUser, TalkFeatures, TalkMessage, TalkParticipant, TalkRoom } from './types'
+import type { NcUser, TalkFeatures, TalkParticipant, TalkRoom } from './types'
 import { personMenu, type PersonActions } from './TalkPeople'
 import { banParticipant, BansSection, LobbySection } from './TalkModeration'
 
@@ -210,44 +210,6 @@ export function RoomSettings({ room, notify, onClose, onChanged, onGone, feature
           <div className="reader-toolbar-spacer" />
           <button className="text-button" onClick={onClose}>Отмена</button>
           {room.moderator && group && <button className="primary-button" disabled={busy} onClick={save}>Сохранить</button>}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/** Переслать сообщение в другую беседу (текстом, с указанием автора). */
-export function ForwardDialog({ rooms, message, notify, onClose }: { rooms: TalkRoom[]; message: TalkMessage; notify: (t: string) => void; onClose: () => void }) {
-  const [q, setQ] = useState('')
-  const [busy, setBusy] = useState(false)
-  const list = rooms.filter((r) => !r.readOnly && r.name.toLowerCase().includes(q.trim().toLowerCase()))
-  const files = message.files.map((f) => `📎 ${f.name}`).join('\n')
-  const text = [message.text, files].filter(Boolean).join('\n')
-
-  async function send(r: TalkRoom) {
-    setBusy(true)
-    try {
-      await api.talkSend(r.token, `↪ ${message.author}:\n${text}`)
-      notify(`Переслано в «${r.name}»`)
-      onClose()
-    } catch (e) {
-      notify(`Не удалось переслать: ${errorText(e)}`)
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose() }}>
-      <div className="settings-modal talk-new-modal" role="dialog" aria-label="Переслать сообщение">
-        <div className="compose-header"><div><strong>Переслать сообщение</strong><small>{message.author}: {text.slice(0, 80)}</small></div><button className="icon-button" onClick={onClose} aria-label="Закрыть"><X size={18} /></button></div>
-        <label className="search-box"><Search size={17} /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Беседа" /></label>
-        <div className="talk-user-list">
-          {list.map((r) => (
-            <button key={r.token} className="message-row" disabled={busy} onClick={() => void send(r)}>
-              {r.kind === 1 && r.peer ? <Avatar id={r.peer} name={r.name} /> : <Avatar kind="room" id={r.token} name={r.name} />}
-              <div className="message-summary"><span className="sender-name">{r.name}</span></div>
-            </button>
-          ))}
         </div>
       </div>
     </div>

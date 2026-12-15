@@ -6,7 +6,10 @@ import AttachmentViewer from './AttachmentViewer'
 import type { TalkSearchHit } from './types'
 import type { AttachmentInfo, NcUser, TalkFeatures, TalkFile, TalkMention, TalkMessage, TalkRoom } from './types'
 import Splitter from './Splitter'
-import { ForwardDialog, RoomPeople, RoomSettings } from './TalkRoomPanel'
+import { useTalkTyping } from './useTalkTyping'
+import { quote } from './talkSelection'
+import { BatchBar, ForwardDialog, useBatch } from './TalkBatch'
+import { RoomPeople, RoomSettings } from './TalkRoomPanel'
 import WallpaperDialog from './WallpaperDialog'
 import { useDarkTheme, useWallpaperVersion, wallpaperFor, wallpaperStyle } from './wallpaper'
 import { MediaPanel, PollDialog } from './TalkExtras'
@@ -115,7 +118,6 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
   const [hits, setHits] = useState<TalkSearchHit[] | null>(null)
   const [searchBusy, setSearchBusy] = useState(false)
   const [flash, setFlash] = useState<number | null>(null)
-  const [forwarding, setForwarding] = useState<TalkMessage | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   // Показанное в поле «@Имя» → что отправить в Talk («@"id"»).
@@ -283,7 +285,10 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
   const mentionQuery = useRef<string | null>(null)
   const mentionTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(mentionTimer.current), [])
+  const batch = useBatch(token, messages, notify)
+  const typing = useTalkTyping(model, serverRooms?.some((r) => r.token === token && r.kind !== 6) ? token : null)
   function onDraftChange(value: string, caret: number) {
+    typing.input.current(Boolean(value.trim()) && !editing)
     setDraft(value)
     const before = value.slice(0, caret)
     const m = /(^|\s)@([^\s@"]{0,30})$/.exec(before)
@@ -335,6 +340,7 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
   async function send(at?: Date) {
     if (!token || (!draft.trim() && files.length === 0) || sendingRef.current) return
     if (threadTitle !== null && !threadTitle.trim() && !editing && !replyTo) { notify('Введите название ветки'); return }
+    typing.input.current(false)
     sendingRef.current = true
     setSending(true)
     setError('')
@@ -602,7 +608,8 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
   }
 
   const messageMenu = (m: TalkMessage, r: TalkRoom) => messageMenuFor(m, r, {
-    react, setReactFor, setReactFull, setReplyTo, setEditing, inputRef, copyText, setForwarding, setCardFrom, pinned, setPinFor, unpin, setRemindFor, person, openFile, saveFile, startEdit, remove,
+    react, setReactFor, setReactFull, setReplyTo, setEditing, inputRef, copyText, setForwarding: batch.forward, toggle: batch.toggle, setCardFrom, pinned, setPinFor, unpin, setRemindFor, person, openFile, saveFile, startEdit, remove,
+    quote: editing ? undefined : (text, author) => { const next = quote(text, author) + draft; pendingCaret.current = next.length; setDraft(next); setReplyTo(null); setMentions([]) },
     openThread: features.threads ? (id: number) => { setThreadView(id); setShowMedia(false); setShowPeople(false) } : undefined,
     translate: features.translation ? (msg: TalkMessage) => setTool({ kind: 'translate', m: msg }) : undefined })
   const roomMenu = (r: TalkRoom) => roomMenuFor(r, {
@@ -729,11 +736,13 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
             {pinned.length > 0 && room.lastPinnedId > 0 && room.hiddenPinnedId !== room.lastPinnedId && (
               <TalkPinnedBar {...{ jumpTo, pinned, room, unpin }} />
             )}
-            <TalkMessageList {...{
+            <BatchBar batch={batch} copy={copyText} />
+            <TalkMessageList selected={batch.selected} toggle={batch.toggle} {...{
               listRef, stickToBottom, loading, messages, hasOlder, olderBusy, loadOlder, flash, messageMenu, room, person,
               notify, openFile, saveFile, react, readMark, setReactFor, reactFor, setReplyTo, setEditing, inputRef,
               setCardFrom, startEdit, remove, reactFull, setReactFull,
             }} openThread={features.threads ? (id) => { setThreadView(id); setShowMedia(false); setShowPeople(false) } : undefined} />
+            {typing.text && <div role="status" className="talk-typing">{typing.text}</div>}
             <TalkDelivery model={model} rooms={rooms} token={token} />
             {features.scheduled && !room.readOnly && <TalkScheduledBar token={room.token} version={scheduledVer} notify={notify} />}
             {room.readOnly ? <div className="muted talk-readonly">Беседа только для чтения</div> : (
@@ -776,7 +785,7 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
       {tool?.kind === 'translate' && <TranslateDialog text={tool.m.text} author={tool.m.author} mode={features.translation} onClose={() => setTool(null)} />}
       {tool?.kind === 'breakout' && tool.room && <BreakoutDialog room={rooms?.find((r) => r.token === tool.room?.token) ?? tool.room} rooms={rooms ?? []} notify={notify} onChanged={loadRooms} onOpen={setToken} onClose={() => setTool(null)} />}
       {settingsFor && <RoomSettings features={features} room={rooms?.find((r) => r.token === settingsFor.token) ?? settingsFor} notify={notify} onClose={() => setSettingsFor(null)} onChanged={() => void loadRooms()} onGone={() => roomGone(settingsFor)} />}
-      {forwarding && rooms && <ForwardDialog rooms={rooms} message={forwarding} notify={notify} onClose={() => setForwarding(null)} />}
+      {batch.count > 0 && rooms && room && <ForwardDialog key={room.token} rooms={rooms} room={room} batch={batch} model={model} notify={notify} />}
       {cardFrom && room && <CardFromMessage message={cardFrom} room={room} onClose={() => setCardFrom(null)} onDone={(t) => { setCardFrom(null); notify(t) }} />}
       {newChat && <NewChat onClose={() => setNewChat(false)} onCreated={(t) => { setNewChat(false); void loadRooms().then(() => setToken(t)) }} />}
       {viewing !== null && viewItems[viewing] && (

@@ -6,6 +6,8 @@ export type Pending = {
   phase: 'waiting' | 'sending' | 'uncertain' | 'blocked'; created: number
 }
 export type LocalAction =
+  | { kind: 'live'; owner: string; event: import('./talkEvents').EventRequest }
+  | import('./talkSelection').ForwardAction
   | { kind: 'rooms' | 'list' | 'flush' }
   | { kind: 'open'; token: string }
   | { kind: 'draft'; token: string; draft: Draft }
@@ -31,6 +33,11 @@ export class ChatDelivery {
   private pendingDrafts = new Map<string, ReturnType<typeof setTimeout>>()
   private available: boolean | undefined
   constructor(readonly key: string, private request: Request) {}
+
+  live<T>(owner: string, event: import('./talkEvents').EventRequest) {
+    return this.request<T>({ kind: 'live', owner, event })
+  }
+  forward(step: import('./talkSelection').ForwardAction) { return this.request<void>(step) }
 
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }
   snapshot = () => this.state

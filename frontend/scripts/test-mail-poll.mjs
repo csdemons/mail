@@ -169,3 +169,15 @@ test('нулевая пауза заменяется обычной, иначе 
   await clock.advance(DEFAULT_POLL_DELAY_MS)
   assert.equal(calls, 2)
 })
+
+test('события notify_push во время проверки дают один повтор даже в первую секунду', async (t) => {
+  const h = harness(t)
+  h.loop.wake()
+  h.loop.wake(true)
+  h.loop.wake(true)
+  assert.equal(h.requests.length, 1)
+  await h.respond()
+  assert.equal(h.requests.length, 2)
+  await h.respond()
+  assert.equal(h.clock.pending, 1)
+})
