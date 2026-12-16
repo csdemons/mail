@@ -7,6 +7,25 @@ use tauri::webview::{WebviewBuilder, NewWindowResponse};
 
 const PREFIX: &str = "embedded-site-";
 
+// Диагностический запуск. Путь строит Rust, вкладка не передаёт имя каталога.
+// Обычный профиль не трогаем, даже если Runtime не поддерживает InPrivate.
+fn trial_profile(account_dir: &std::path::Path) -> Result<std::path::PathBuf> {
+    let failed = || AppError::Other("Не удалось создать отдельный профиль для проверки.".into());
+    if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_some() {
+        return Err(AppError::Other("Путь к данным WebView2 задан через переменную среды. Проверка недоступна.".into()));
+    }
+    let root = account_dir.parent().ok_or_else(failed)?;
+    let path = root.join(format!("site-test-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir(&path).map_err(|_| failed())?;
+    crate::winacl::restrict(&path);
+    // cleanup_web_profiles удаляет каталог при следующем запуске, после выхода WebView2.
+    if std::fs::File::create_new(path.with_extension("forget")).is_err() {
+        let _ = std::fs::remove_dir(&path);
+        return Err(failed());
+    }
+    Ok(path)
+}
+
 fn report(app: &AppHandle, id: &str, reason: Reason, url: &url::Url) {
     let event = Blocked::new(id, reason, url);
     let _ = app.emit_to(EventTarget::webview("main"), "site-panel-blocked", event);
@@ -76,7 +95,7 @@ pub(crate) async fn apply(app: &AppHandle, ctx: &AccountCtx, id: &str, action: &
         "hide" => return child.map_or(Ok(()), |v| v.hide().map_err(unavailable)),
         "back" | "forward" => return history(&child.ok_or_else(invalid)?, action == "back").await,
         "reload" => return child.ok_or_else(invalid)?.reload().map_err(unavailable),
-        "open" | "resize" => {}
+        "open" | "open-trial" | "resize" => {}
         _ => return Err(invalid()),
     }
     let win = app.get_window("main").ok_or_else(invalid)?;
@@ -104,10 +123,13 @@ pub(crate) async fn apply(app: &AppHandle, ctx: &AccountCtx, id: &str, action: &
     let target = parse_site_window_url(url)?;
     let origin = target.origin();
     let dir = web_profile(app, &ctx.key)?;
+    let trial = action == "open-trial";
+    let dir = if trial { trial_profile(&dir)? } else { dir };
     let (nav, popup) = (app.clone(), app.clone());
     let (a, b) = (id.to_owned(), id.to_owned());
     let builder = WebviewBuilder::new(label.clone(), WebviewUrl::External(target))
         .data_directory(dir)
+        .incognito(trial)
         .disable_drag_drop_handler()
         .on_navigation(move |u| {
             if let Some(reason) = navigation_error(&origin, u) {

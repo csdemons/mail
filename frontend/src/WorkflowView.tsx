@@ -33,7 +33,7 @@ export default function WorkflowView({ scope, visible, embedded, onNotice }: Web
   function browser() { void api.openLink(address).catch((e) => onNotice(errorText(e))) }
 
   return <section className="module-view web-section" hidden={!visible} aria-label="Документооборот">
-    {address && embedded && <SitePanel scope={scope} site={site} active={visible && !editing}
+    {address && embedded && <SitePanel key={JSON.stringify([scope.key, scope.session, address])} scope={scope} site={site} active={visible && !editing}
       configure={configure} separate={separate} browser={browser} />}
     {(editing || !embedded) && <div className="workflow-setup">
       <div className="workflow-card">
