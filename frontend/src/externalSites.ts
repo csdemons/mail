@@ -121,3 +121,30 @@ export function closeTab(tabs: SiteTabs, id: string): SiteTabs {
   const active = tabs.active === id ? ids[index] ?? ids[index - 1] ?? null : tabs.active
   return { ids, active }
 }
+
+// Событие адресовано одной вкладке. Диагностика не содержит ссылок для перехода.
+export type SiteBlock = { reason: 'navigation' | 'popup' | 'credentials' | 'scheme'; address: string | null }
+
+export function siteBlock(payload: unknown, id: string): SiteBlock | null {
+  if (!payload || typeof payload !== 'object') return null
+  const p = payload as Record<string, unknown>
+  const { reason, address } = p
+  if (p.id !== id || (reason !== 'navigation' && reason !== 'popup' && reason !== 'credentials' && reason !== 'scheme')) return null
+  if (reason === 'popup' && address === 'about:blank') return { reason, address }
+  if (typeof address === 'string' && address.length <= 300 && reason !== 'scheme') {
+    try {
+      const url = new URL(address)
+      if ((url.protocol === 'https:' || url.protocol === 'http:') && address === url.origin) return { reason, address }
+    } catch { /* сообщение о блокировке остаётся, непроверенный адрес не показываем */ }
+  }
+  return { reason, address: null }
+}
+
+export function blockText({ reason, address }: SiteBlock) {
+  switch (reason) {
+    case 'popup': return address ? 'Заблокировано новое окно — ' + address : 'Заблокировано новое окно'
+    case 'credentials': return 'Заблокирован переход по адресу с логином или паролем'
+    case 'scheme': return 'Заблокирован переход по неподдерживаемой схеме'
+    case 'navigation': return address ? 'Заблокирован переход на ' + address : 'Заблокирован переход на другой адрес'
+  }
+}

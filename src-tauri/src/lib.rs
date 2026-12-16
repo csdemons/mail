@@ -1,5 +1,7 @@
 #[cfg(windows)]
 mod site_panel;
+#[cfg(any(windows, test))]
+mod site_navigation;
 #[doc(hidden)]
 pub mod dav;
 mod error;

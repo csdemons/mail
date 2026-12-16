@@ -27,3 +27,7 @@
 .workflow-card input { padding: 10px; width: 100%; min-width: 0; font-size: 14px; color: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: var(--r-sm); }
 .workflow-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
 .workflow-actions .text-button { display: inline-flex; align-items: center; gap: 5px; }
+
+.site-blocked { display: flex; align-items: center; gap: 12px; flex: none; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; }
+.site-blocked > div { flex: 1; min-width: 0; overflow-wrap: anywhere; max-height: 100px; overflow-y: auto; user-select: text; }
+.site-blocked small { color: var(--muted); font-size: 12px; }
