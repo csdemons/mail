@@ -1,10 +1,16 @@
 //! Дочерний WebView2 в области основного окна. Вызывается из async-команды.
 use crate::error::{AppError, Result};
 use crate::commands::{parse_site_window_url, web_profile, AccountCtx};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl};
+use crate::site_navigation::{navigation_error, Blocked, Reason};
+use tauri::{AppHandle, Emitter, EventTarget, Manager, PhysicalPosition, PhysicalSize, WebviewUrl};
 use tauri::webview::{WebviewBuilder, NewWindowResponse};
 
 const PREFIX: &str = "embedded-site-";
+
+fn report(app: &AppHandle, id: &str, reason: Reason, url: &url::Url) {
+    let event = Blocked::new(id, reason, url);
+    let _ = app.emit_to(EventTarget::webview("main"), "site-panel-blocked", event);
+}
 
 fn unavailable(_: tauri::Error) -> AppError {
     AppError::Other("Не удалось показать сайт внутри программы. Откройте его в отдельном окне.".into())
@@ -104,13 +110,14 @@ pub(crate) async fn apply(app: &AppHandle, ctx: &AccountCtx, id: &str, action: &
         .data_directory(dir)
         .disable_drag_drop_handler()
         .on_navigation(move |u| {
-            let ok = u.origin() == origin && u.username().is_empty() && u.password().is_none()
-                && matches!(u.scheme(), "http" | "https");
-            if !ok { let _ = nav.emit_to("main", "site-panel-blocked", &a); }
-            ok
+            if let Some(reason) = navigation_error(&origin, u) {
+                report(&nav, &a, reason, u);
+                return false;
+            }
+            true
         })
-        .on_new_window(move |_, _| {
-            let _ = popup.emit_to("main", "site-panel-blocked", &b);
+        .on_new_window(move |url, _| {
+            report(&popup, &b, Reason::Popup, &url);
             NewWindowResponse::Deny
         });
     hide_others(app, &label)?;

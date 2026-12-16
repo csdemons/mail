@@ -75,21 +75,29 @@ test('панель открывается один раз, скрывается 
     fileName: 'SitePanel.tsx',
   }).outputText
   let cleanup, schedule, frame, modal = false, width = 750
+  let subscribe, registered, unregistered = 0, listener, blocks = []
+  const ready = new Promise((resolve) => { subscribe = resolve })
   const calls = []
   const el = { getBoundingClientRect: () => ({ x: 64, y: 80, width, height: 500 }) }
   const events = { addEventListener() {}, removeEventListener() {} }
   const context = {
     URL, exports: {},
     require: (name) => ({
-      react: { useRef: () => ({ current: el }), useState: (x) => [x, () => {}], useEffect: (run) => { cleanup = run() } },
+      react: { useRef: () => ({ current: el }), useState: (x) => [x, (next) => {
+        if (Array.isArray(x)) blocks = typeof next === 'function' ? next(blocks) : next
+      }], useEffect: (run) => { cleanup = run() } },
       'react/jsx-runtime': { jsx() {}, jsxs() {} },
       'lucide-react': {},
       './api': { api: { sitePanel: async (...args) => { calls.push(args) } }, errorText: String },
-      './externalSites': { panelBounds: mod.panelBounds, newSiteId: () => 'panel1' },
-      '@tauri-apps/api/event': { listen: async () => () => {} },
+      './externalSites': { ...mod, newSiteId: () => 'panel1' },
+      '@tauri-apps/api/event': { listen: (name, callback, options) => {
+        registered = [name, options.target.kind, options.target.label]
+        listener = callback
+        return ready
+      } },
     })[name],
     document: { ...events, querySelector: () => modal, elementFromPoint: () => el },
-    window: { ...events, devicePixelRatio: 1.5 }, innerWidth: 1200, innerHeight: 900,
+    window: { ...events, setTimeout, clearTimeout, devicePixelRatio: 1.5 }, innerWidth: 1200, innerHeight: 900,
     ResizeObserver: class { constructor(cb) { schedule = cb } observe() {} disconnect() {} },
     MutationObserver: class { observe() {} disconnect() {} },
     requestAnimationFrame: (fn) => { frame = fn; return 1 }, cancelAnimationFrame() {},
@@ -101,7 +109,21 @@ test('панель открывается один раз, скрывается 
   context.exports.default({ scope, site: { name: 'Docs', url } })
   const settle = () => new Promise((resolve) => setImmediate(resolve))
   const tick = async () => { schedule(); frame(); await settle() }
+  assert.deepEqual(registered, ['site-panel-blocked', 'Webview', 'main'])
+  schedule()
+  assert.equal(frame, undefined, 'не открывать сайт до регистрации обработчика')
+  subscribe(() => { unregistered++ })
+  await settle()
   await tick()
+  const send = (id, reason, address) => listener({ payload: { id, reason, address } })
+  send('other', 'navigation', 'https://other.example.org')
+  assert.equal(blocks.length, 0)
+  send('panel1', 'navigation', 'https://login.example.org')
+  send('panel1', 'popup', 'about:blank')
+  send('panel1', 'popup', 'about:blank')
+  assert.equal(blocks.length, 2)
+  assert.equal(blocks[0].reason, 'navigation')
+  assert.equal(blocks[1].reason, 'popup')
   width = 710
   await tick()
   modal = true
@@ -110,6 +132,9 @@ test('панель открывается один раз, скрывается 
   await tick()
   cleanup()
   await settle()
+  assert.equal(unregistered, 1)
+  send('panel1', 'navigation', 'https://old.example.org')
+  assert.equal(blocks[0].address, 'https://login.example.org')
   assert.deepEqual(calls.map((args) => args[2]), ['open', 'resize', 'hide', 'resize', 'close'])
   assert.ok(calls.every(([s, id]) => s.session === '42' && s.key === 'profile' && id === 'panel1'))
   assert.equal(calls[0][3], url)
@@ -152,4 +177,25 @@ test('настройка и удаление адреса СЭД не затра
   assert.equal(mod.loadWorkflow('first'), url)
   assert.ok(mod.saveWorkflow('first', ''))
   assert.equal(mod.loadWorkflow('first'), '')
+})
+
+test('диагностика различает смену адреса и запрос нового окна', () => {
+  const block = (reason, address) => mod.siteBlock({ id: 'tab', reason, address }, 'tab')
+  const sso = 'https://login.example.org:8443'
+  assert.equal(mod.blockText(block('navigation', sso)), 'Заблокирован переход на ' + sso)
+  assert.equal(mod.blockText(block('popup', sso)), 'Заблокировано новое окно — ' + sso)
+  assert.equal(mod.blockText(block('popup', 'about:blank')), 'Заблокировано новое окно — about:blank')
+  assert.equal(block('navigation', 'about:blank').address, null)
+  assert.equal(block('other', sso), null)
+  assert.equal(mod.siteBlock(null, 'tab'), null)
+})
+
+test('интерфейс не выводит полный URL даже при некорректном событии', () => {
+  for (const address of ['https://login.example.org/private', 'https://login.example.org?token=key',
+    'https://login.example.org#key', 'https://user:pass@login.example.org', 'data:text/plain,x',
+    'https://' + 'x'.repeat(301), 'blob:https://example.org/secret', 'file:///local', 'javascript:void(0)', null]) {
+    const event = mod.siteBlock({ id: 'x', reason: 'popup', address }, 'x')
+    assert.equal(event.address, null)
+    assert.equal(mod.blockText(event), 'Заблокировано новое окно')
+  }
 })
