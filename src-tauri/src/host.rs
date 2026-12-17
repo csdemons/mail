@@ -344,6 +344,17 @@ pub fn notify(app: &AppHandle, title: &str, body: &str) -> Result<()> {
         .map_err(|e| AppError::Other(format!("Уведомление не показано: {e}")))
 }
 
+/// Аргументы WebView2 для всех страниц в профиле учётной записи (`web/<хэш>`).
+///
+/// WRY задаёт язык окружения WebView2 из языка интерфейса Windows
+/// (`GetUserDefaultUILanguage` с разрешёнными нейтральными именами). Если язык
+/// интерфейса задан как нейтральный `ru`, WebView2 отправляет `Accept-Language: ru`,
+/// и сервер 1С выбирает локаль `/DOC/ru/` вместо `/DOC/ru_RU/` — веб-клиент
+/// зависает после входа. Явный `accept-lang` повторяет заголовок Chrome, с которым
+/// вход работает. Стандартные аргументы WRY повторены: свой список их заменяет.
+pub(crate) const ACCOUNT_WEBVIEW_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --accept-lang=ru-RU";
+
 /// Окно с внешней страницей (редактор документов Nextcloud). Командам программы
 /// эта страница недоступна: окна `doc-*` не входят в capabilities. Переходы на
 /// чужие сайты не выполняются в этом окне (у него нет адресной строки — удобная
@@ -370,6 +381,9 @@ pub fn open_external_window(app: &AppHandle, label: &str, title: &str, url: url:
     if !e2e {
         builder = builder.data_directory(profile.to_path_buf());
     }
+    // Один набор аргументов на весь профиль учётной записи: WebView2 не допускает
+    // разные аргументы для разных окон с одним каталогом данных.
+    builder = builder.additional_browser_args(ACCOUNT_WEBVIEW_ARGS);
     builder
         .on_navigation(move |u| {
             if crate::nextcloud::editor_url_allowed(&nav_base, u) {
@@ -413,7 +427,8 @@ pub fn open_site_window(
         .title(title)
         .inner_size(1280.0, 860.0)
         .min_inner_size(640.0, 480.0)
-        .data_directory(profile.to_path_buf());
+        .data_directory(profile.to_path_buf())
+        .additional_browser_args(ACCOUNT_WEBVIEW_ARGS);
     builder = builder
         .on_navigation(move |u| {
             if u.origin() == allowed || u.as_str() == "about:blank" {
@@ -438,6 +453,17 @@ pub fn open_site_window(
 #[cfg(test)]
 mod url_policy_tests {
     use super::allowed_url_scheme;
+
+    #[test]
+    fn account_webview_keeps_wry_defaults_and_fixes_locale() {
+        for flag in [
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
+            "--autoplay-policy=no-user-gesture-required",
+            "--accept-lang=ru-RU",
+        ] {
+            assert!(super::ACCOUNT_WEBVIEW_ARGS.split(' ').any(|arg| arg == flag), "{flag}");
+        }
+    }
 
     #[test]
     fn only_safe_schemes_are_opened() {
