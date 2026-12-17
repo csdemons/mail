@@ -15,6 +15,8 @@ import { attachmentsFromPaste } from './pasteAttachments'
 import { isFilePaste } from './pasteClipboard'
 import { newCid, outboundInline, restoreInline, type InlineImage } from './inlineImages'
 import { useAutoGrow } from './useAutoGrow'
+import { isNewYearSeason } from './newYear'
+import NewYearOrnament from './NewYearOrnament'
 
 interface Props {
   from: string
@@ -539,6 +541,7 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
   }
 
   const totalSize = files.reduce((sum, f) => sum + f.size, 0)
+  const newYear = isNewYearSeason()
 
   return (
     <div className={`modal-backdrop compose-backdrop ${minimized ? 'minimized' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget && !minimized) requestClose() }}>
@@ -553,7 +556,7 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
       )}
       <form
         ref={formRef}
-        className={`compose-modal ${dropping ? 'dropping' : ''}`}
+        className={`compose-modal ${dropping ? 'dropping' : ''} ${newYear ? 'has-new-year' : ''}`}
         style={pos.x || pos.y ? { transform: `translate(${pos.x}px, ${pos.y}px)` } : undefined}
         hidden={minimized}
         onSubmit={submit}
@@ -561,6 +564,7 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
         onDragLeave={(e) => { if (e.currentTarget === e.target) setDropping(false) }}
         onDrop={(e) => { if (e.dataTransfer.files.length > 0) { e.preventDefault(); e.stopPropagation(); void dropFiles(e.dataTransfer.files) } }}
       >
+        {newYear && <NewYearOrnament />}
         {dropping && <div className="drop-overlay"><Paperclip size={22} /> Отпустите, чтобы вложить файлы</div>}
         <div className="compose-header movable" onMouseDown={startMove} onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button, select, input')) setPos({ x: 0, y: 0 }) }} title="Перетащите, чтобы подвинуть окно; двойной щелчок — на место">
           <div><strong>{TITLES[draft.mode]}</strong>
