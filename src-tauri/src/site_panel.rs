@@ -151,3 +151,18 @@ pub(crate) async fn apply(app: &AppHandle, ctx: &AccountCtx, id: &str, action: &
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod ipc_bridge_tests {
+    #[test]
+    fn wry_ipc_bridge_is_configurable_on_all_platforms() {
+        for (name, source) in [
+            ("webview2", include_str!("../../vendor/wry/src/webview2/mod.rs")),
+            ("webkitgtk", include_str!("../../vendor/wry/src/webkitgtk/mod.rs")),
+            ("wkwebview", include_str!("../../vendor/wry/src/wkwebview/mod.rs")),
+        ] {
+            assert!(source.contains("Object.defineProperty(window, 'ipc'"), "{name}: нет моста ipc");
+            assert!(source.contains("configurable: true"), "{name}: мост ipc должен быть конфигурируемым для 1С");
+        }
+    }
+}
