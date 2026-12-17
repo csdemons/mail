@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="320" height="32" viewBox="0 0 320 32">
+  <defs>
+    <radialGradient id="red" cx=".28" cy=".2" r=".8">
+      <stop stop-color="#ffb5a4"/><stop offset=".37" stop-color="#e84f50"/><stop offset="1" stop-color="#9c1733"/>
+    </radialGradient>
+    <radialGradient id="blue" cx=".28" cy=".2" r=".8">
+      <stop stop-color="#b2ecff"/><stop offset=".37" stop-color="#3e96bf"/><stop offset="1" stop-color="#134a7a"/>
+    </radialGradient>
+    <radialGradient id="gold" cx=".28" cy=".2" r=".8">
+      <stop stop-color="#fffadf"/><stop offset=".45" stop-color="#ffd372"/><stop offset="1" stop-color="#be7520"/>
+    </radialGradient>
+    <g id="fir" fill="none" stroke-linecap="round">
+      <path stroke="#16604f" stroke-width="2.2" d="M0 0Q31 3 66 -2M9 0l17 9M24 1l17 -10M35 0l17 6M44 0l13 -6"/>
+      <path stroke="#277f68" stroke-width="1.8" d="M3 0l11 6M9 0l10 8M14 0l10 6M21 0l14 7M26 0l13 6M33 0l11 6M39 0l11 6M47 -1l12 5M52 -1l12 3M59 -2l10 2"/>
+      <path stroke="#55a180" stroke-width="1.5" d="M5 0l11 -7M11 0l11 -6M18 1l13 -7M23 1l12 -5M30 0l14 -6M38 0l13 -5M46 0l11 -5M53 -1l11 -4M16 4l4 6M22 6l5 4M42 3l6 5M49 5l7 2"/>
+      <path stroke="#a2c9a1" d="M8 3l7 4M23 3l9 5M37 1l9 4M52 0l8 3M60 -2l9 -2"/>
+    </g>
+    <g id="bouquet">
+      <use xlink:href="#fir" transform="rotate(4)"/>
+      <use xlink:href="#fir" transform="scale(-1 1) rotate(4)"/>
+      <use xlink:href="#fir" transform="scale(.68) rotate(18)"/>
+      <use xlink:href="#fir" transform="scale(-.68 .68) rotate(18)"/>
+      <circle cx="-10" cy="3" r="3" fill="#b3263c"/><circle cx="-14" cy="6" r="2.5" fill="#ef5552"/>
+      <circle cx="10" cy="2" r="2.6" fill="#ed5156"/><circle cx="15" cy="5" r="2.8" fill="#b1223a"/>
+      <path fill="#f3c574" d="M-3 3h6v5h-6z"/>
+    </g>
+    <path id="star" fill="#ffdb83" stroke="#c28b34" stroke-width=".6" d="M0 -7Q1 -1 5 0Q1 1 0 7Q-1 1 -5 0Q-1 -1 0 -7Z"/>
+    <g id="lights">
+      <use xlink:href="#star" y="19"/>
+      <circle cx="-34" cy="15" r="2" fill="#ffe090"/>
+      <circle cx="34" cy="15" r="2" fill="#ffe090"/>
+      <circle cx="-14" cy="9" r="4" fill="url(#gold)"/>
+      <circle cx="14" cy="9" r="4" fill="url(#gold)"/>
+      <path stroke="#d7a353" d="M-14 0v5M14 0v5M0 0v13"/>
+    </g>
+  </defs>
+  <path fill="none" stroke="#ce9d54" stroke-width="1.2" d="M0 3Q80 34 160 3Q240 34 320 3"/>
+  <use xlink:href="#lights" x="80"/>
+  <use xlink:href="#lights" x="240"/>
+  <use xlink:href="#bouquet" x="0" y="6"/>
+  <use xlink:href="#bouquet" x="160" y="6"/>
+  <use xlink:href="#bouquet" x="320" y="6"/>
+  <g stroke="#edc580" stroke-width="1">
+    <circle cx="0" cy="20" r="9" fill="url(#blue)"/>
+    <circle cx="320" cy="20" r="9" fill="url(#blue)"/>
+    <circle cx="160" cy="20" r="9" fill="url(#red)"/>
+  </g>
+  <path stroke="#fff1cd" stroke-linecap="round" fill="none" d="M0 14v12M-5 17l10 6m0 -6l-10 6M320 14v12M315 17l10 6m0 -6l-10 6M154 19l3 3 3 -3 3 3 3 -3"/>
+</svg>

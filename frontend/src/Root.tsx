@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { api, errorText, resetSession } from './api'
 import App from './App'
+import NewYearOrnament from './NewYearOrnament'
 import MessageWindow from './MessageWindow'
 import ComposeWindow from './ComposeWindow'
 import Login from './Login'
@@ -24,6 +25,7 @@ export default function Root() {
   const compose = window.__RRCKI_COMPOSE
   return (
     <>
+      <NewYearOrnament />
       {msg ? <MessageWindow {...msg} />
         : compose ? <ComposeWindow payload={compose} />
         : <MainRoot />}

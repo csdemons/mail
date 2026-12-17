@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 
 import { api } from './api'
+import { useTheme } from './useTheme'
 import { currentThemeAccount, usePersonalTheme } from './usePersonalTheme'
 import Composer from './Composer'
 import { useOutbox } from './sending'
@@ -18,6 +19,7 @@ declare global {
 /** Черновик, отправитель и подпись приходят из главного окна; контакты, подписи и
  *  политика предупреждения о внешних адресатах читаются здесь же, как в окне письма. */
 export default function ComposeWindow({ payload }: { payload: { from: string; draft: Draft } }) {
+  useTheme()
   usePersonalTheme(currentThemeAccount())
   const [draft, setDraft] = useState<Draft | null>(payload.draft)
   const [contacts, setContacts] = useState<Contact[]>([])
