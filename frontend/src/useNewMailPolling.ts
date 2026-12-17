@@ -10,6 +10,8 @@ import type { Folder, MessageSummary } from './types'
  *  надёжно; остальные папки (куда раскладывают фильтры) — по росту числа непрочитанных.
  *  Заодно обновляет список папок (счётчики) и, если новое пришло в открытую папку, — список писем. */
 export function useNewMailPolling(opts: {
+  folders: Folder[]
+  exchange: boolean
   folderIdRef: MutableRefObject<string>
   prefsRef: MutableRefObject<NotifyPrefs>
   pollSecs: MutableRefObject<number>
@@ -17,67 +19,117 @@ export function useNewMailPolling(opts: {
   setNotice: (text: string) => void
   loadFirstPage: (folder: string, keepSelection: boolean) => Promise<unknown>
 }) {
-  const { folderIdRef, prefsRef, pollSecs, setFolders, setNotice, loadFirstPage } = opts
-  const unseenSeen = useRef(new Map<string, number>())
-  const lastUid = useRef(new Map<string, number>())
+  const { exchange, folderIdRef, prefsRef, pollSecs, setFolders, setNotice, loadFirstPage } = opts
+  const folders = useRef(opts.folders)
+  folders.current = opts.folders
+  const onFirstList = useRef<(() => void) | null>(null)
   useEffect(() => {
+    // У больших ящиков первый LIST бывает готов уже после опроса INBOX.
+    // Запомним исходные UID общих ящиков, не дожидаясь следующей минуты.
+    if (opts.folders.length) onFirstList.current?.()
+  }, [opts.folders])
+  useEffect(() => {
+    const unseenSeen = new Map<string, number>()
+    const lastUid = new Map<string, number>()
     let stopped = false
+    let scanning = false
+    let first = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const skip = new Set(['trash', 'junk', 'sent', 'drafts'])
-    function announce(f: Folder, all: Folder[], items: MessageSummary[], count: number) {
+    function announce(f: Folder | undefined, all: Folder[], items: MessageSummary[], count: number) {
       const p = prefsRef.current
-      const where = f.role === 'inbox' && !sharedMailboxOf(all, f) ? '' : ` («${f.path}»)`
+      const where = !f || (f.role === 'inbox' && !sharedMailboxOf(all, f)) ? '' : ` («${f.path}»)`
+      const number = !f && count === 5 ? '5+' : String(count)
       if (appInFront()) {
         const m = items[0]
-        setNotice(count > 1 ? `Новых писем: ${count}${where}` : `Новое письмо от ${senderLabel(m)}${p.preview && m.subject ? `: ${m.subject}` : ''}`)
+        setNotice(count > 1 ? `Новых писем: ${number}${where}` : `Новое письмо от ${senderLabel(m)}${p.preview && m.subject ? `: ${m.subject}` : ''}`)
         return
       }
       if (count > 3) {
-        notify(`Новых писем: ${count}${where}`, items.slice(0, 3).map((m) => senderLabel(m)).join(', '))
+        notify(`Новых писем: ${number}${where}`, items.slice(0, 3).map((m) => senderLabel(m)).join(', '))
         return
       }
       for (const m of items.slice(0, 3)) {
         notify(`Новое письмо — ${senderLabel(m)}${where}`, p.preview ? (m.subject || '(без темы)') : 'Откройте Atom Workspace, чтобы прочитать')
       }
     }
-    async function tick() {
+    // Каноническая IMAP-папка известна до завершения LIST. Даже при пустом
+    // ящике (начальный UID 0) второй вызов должен запросить новые письма.
+    async function inbox() {
+      const after = lastUid.get('INBOX')
+      const r = await api.pollNewMail('INBOX', after ?? 0, after === undefined ? 0 : 5)
+      if (stopped) return
+      lastUid.set('INBOX', Math.max(after ?? 0, r.lastUid))
+      if (after === undefined || !r.items.length) return
+      const open = folderIdRef.current
+      if (open.toUpperCase() === 'INBOX') void loadFirstPage(open, true)
+      if (prefsRef.current.mail) announce(undefined, [], r.items, r.items.length)
+    }
+
+    async function refresh(initial: boolean) {
+      if (scanning) return
+      scanning = true
       try {
-        const list = await api.listFolders()
+        // При запуске useFolders уже загружает дерево. Используем его для
+        // начальных значений, не ставим второй обход в очередь.
+        const list = initial ? folders.current : await api.listFolders()
         if (stopped) return
-        setFolders(list)
-        const p = prefsRef.current
+        if (!initial) setFolders(list)
         for (const f of list) {
-          if (!f.selectable || skip.has(f.role)) continue
+          if (stopped) return
+          if (!f.selectable || skip.has(f.role) || (!exchange && f.id.toUpperCase() === 'INBOX')) continue
           const shared = sharedMailboxOf(list, f) !== null
-          if (shared && !p.shared) { unseenSeen.current.set(f.id, f.unseen); continue }
-          const prev = unseenSeen.current.get(f.id)
-          unseenSeen.current.set(f.id, f.unseen)
-          const known = lastUid.current.get(f.id)
+          if (shared && !prefsRef.current.shared) { unseenSeen.set(f.id, f.unseen); continue }
+          const prev = unseenSeen.get(f.id)
+          const known = lastUid.get(f.id)
           const isInbox = f.role === 'inbox'
-          // Не «Входящие»: смотрим только если непрочитанных стало больше.
-          if (!isInbox && (prev === undefined || f.unseen <= prev)) continue
-          if (isInbox && known === undefined) {
-            // Первая проверка — запоминаем последний UID, без уведомлений.
-            const base = await api.pollNewMail(f.id, 0, 0)
-            lastUid.current.set(f.id, base.lastUid)
+          if (!isInbox && (prev === undefined || f.unseen <= prev)) {
+            unseenSeen.set(f.id, f.unseen)
             continue
           }
           const after = known ?? 0
           const growth = prev === undefined ? 0 : Math.max(0, f.unseen - prev)
-          const limit = after ? 5 : Math.min(growth, 5)
-          if (limit === 0) continue
-          const r = await api.pollNewMail(f.id, after, limit)
-          lastUid.current.set(f.id, Math.max(after, r.lastUid))
-          if (r.items.length === 0) continue
-          if (f.id === folderIdRef.current) void loadFirstPage(f.id, true)
-          if (p.mail) announce(f, list, r.items, Math.max(r.items.length, growth))
+          const limit = isInbox ? (known === undefined ? 0 : 5) : (after ? 5 : Math.min(growth, 5))
+          try {
+            const r = await api.pollNewMail(f.id, after, limit)
+            if (stopped) return
+            lastUid.set(f.id, Math.max(after, r.lastUid))
+            unseenSeen.set(f.id, f.unseen)
+            if (limit === 0 || !r.items.length) continue
+            if (f.id === folderIdRef.current) void loadFirstPage(f.id, true)
+            if (prefsRef.current.mail) announce(f, list, r.items, Math.max(r.items.length, growth))
+          } catch { /* недоступная общая папка не мешает остальным */ }
         }
       } catch { /* сеть — попробуем в следующий раз */ }
-      finally {
-        if (!stopped) timer = setTimeout(tick, pollSecs.current * 1000)
+      finally { scanning = false }
+    }
+
+    async function tick() {
+      const start = performance.now()
+      if (!exchange) {
+        try { await inbox() } catch { /* не меняем UID при ошибке */ }
       }
+      if (stopped) return
+      onFirstList.current = null
+      if (first && !exchange && !folders.current.length) {
+        onFirstList.current = () => {
+          onFirstList.current = null
+          if (!stopped) void refresh(true)
+        }
+      } else if (exchange) {
+        await refresh(false)
+      } else {
+        void refresh(first)
+      }
+      first = false
+      // Один таймер. Медленный обход не задерживает INBOX и не дублируется.
+      // При перегрузке пропускаем просроченные такты без серии повторов.
+      if (stopped) return
+      const period = Math.max(5, pollSecs.current) * 1000
+      const elapsed = performance.now() - start
+      timer = setTimeout(tick, period - (elapsed % period))
     }
     timer = setTimeout(tick, 3000)
-    return () => { stopped = true; if (timer) clearTimeout(timer) }
-  }, [loadFirstPage])
+    return () => { stopped = true; onFirstList.current = null; if (timer) clearTimeout(timer) }
+  }, [exchange, loadFirstPage])
 }

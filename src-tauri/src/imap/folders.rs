@@ -216,23 +216,27 @@ pub async fn list_folders(conn: &mut Connection) -> Result<Vec<Folder>> {
     if conn.is_ews() {
         return Ok(folders);
     }
-    // EXAMINE меняет выбранную папку. Следующая запись должна заново выполнить SELECT.
-    conn.selected = None;
+
     for folder in folders.iter_mut().filter(|f| f.selectable) {
-        match transfer::visible_counts(conn.imap()?, &folder.id).await {
-            Ok((total, unseen)) => {
-                folder.total = total;
-                folder.unseen = unseen;
-            }
-            Err(async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_)) => {}
-            Err(e) => {
-                log::warn!("IMAP folder counts failed: {e}");
-                conn.reconnect().await?;
-            }
-        }
+        update_counts(conn, folder).await?;
     }
-    conn.selected = None;
     Ok(folders)
+}
+
+/// Один вызов не дольше обработки одной папки. Интерфейс освобождает соединение
+/// между вызовами, чтобы чтение и опрос INBOX не ждали окончания обхода.
+pub(crate) async fn update_counts(conn: &mut Connection, folder: &mut Folder) -> Result<()> {
+    let Backend::Imap(session) = &mut conn.backend else { return Ok(()) };
+    let selected = conn.selected.take().as_deref() == Some(folder.id.as_str());
+    match conn.counts.get(session, &folder.id, selected).await {
+        Ok((total, unseen)) => {
+            folder.total = total;
+            folder.unseen = unseen;
+        }
+        Err(async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_)) => {}
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
 }
 
 /// Дерево IMAP для операций, которым не нужны счётчики папок.
@@ -281,7 +285,9 @@ pub(crate) async fn list_imap_folder_tree(conn: &mut Connection) -> Result<Vec<F
         });
     }
     drop(names);
-    Ok(build_folder_tree(raw))
+    let folders = build_folder_tree(raw);
+    conn.counts.retain(folders.iter().filter(|f| f.selectable).map(|f| f.id.as_str()).collect());
+    Ok(folders)
 }
 
 /// Узлы общих ящиков: дети корня `shared` / `other users` / `public folders`.

@@ -285,7 +285,7 @@ export default function App({ scope, account, initialNotice, onLogout, onLock, o
 
   const folderIdRef = useRef(folderId)
   folderIdRef.current = folderId
-  useNewMailPolling({ folderIdRef, prefsRef, pollSecs, setFolders, setNotice, loadFirstPage })
+  useNewMailPolling({ folders, exchange: Boolean(account.exchange), folderIdRef, prefsRef, pollSecs, setFolders, setNotice, loadFirstPage })
 
   // Связь с сервером и очередь действий без сети; связь вернулась — обновить списки.
   const conn = useConnection(() => {

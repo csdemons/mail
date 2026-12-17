@@ -124,6 +124,8 @@ pub struct AccountCtx {
     profile: Mutex<Settings>,
     /// Открытое IMAP-соединение; переиспользуется между командами.
     conn: Mutex<Option<Connection>>,
+    /// Два окна не должны запускать два конкурирующих обхода IMAP.
+    folder_refresh: Mutex<()>,
     /// Файлы для вложения: id → управляемый ресурс. Пути не передаются во frontend
     /// и не принимаются от него.
     picked: Mutex<HashMap<String, PickedResource>>,
@@ -170,6 +172,7 @@ impl AccountCtx {
             creds,
             profile: Mutex::new(profile),
             conn: Mutex::new(None),
+            folder_refresh: Mutex::new(()),
             picked: Mutex::default(),
             calendars: Mutex::new(None),
             books: Mutex::new(None),

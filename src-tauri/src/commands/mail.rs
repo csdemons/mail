@@ -139,10 +139,27 @@ pub async fn search_others(app: AppHandle, state: State<'_, AppState>, query: St
     Ok(UnifiedInbox { items, errors })
 }
 
+async fn refresh_folders(ctx: &AccountCtx) -> Result<Vec<Folder>> {
+    if ctx.creds.ews.is_some() {
+        return with_ctx!(ctx, c => imap::folder_tree(c));
+    }
+    let _refresh = ctx.folder_refresh.lock().await;
+    if ctx.is_closed() { return Err(AppError::NotLoggedIn); }
+    let mut list = with_ctx!(ctx, c => imap::folder_tree(c))?;
+    for f in list.iter_mut().filter(|f| f.selectable) {
+        if ctx.is_closed() { return Err(AppError::NotLoggedIn); }
+        // Таймаут и повтор относятся к одной папке. Ожидающие операции получают
+        // соединение перед обработкой следующей папки (FIFO у tokio::Mutex).
+        with_ctx!(ctx, c => imap::update_counts(c, f))?;
+    }
+    if ctx.is_closed() { return Err(AppError::NotLoggedIn); }
+    Ok(list)
+}
+
 #[tauri::command]
 pub async fn list_folders(state: State<'_, AppState>) -> Result<Vec<Folder>> {
     let ctx = state.ctx().await?;
-    let folders = match with_ctx!(ctx, c => imap::list_folders(c)) {
+    let folders = match refresh_folders(&ctx).await {
         Ok(f) => f,
         // Р‘РµР· СЃРІСЏР·Рё вЂ” СЃРїРёСЃРѕРє РїР°РїРѕРє СЃ РєРѕРјРїСЊСЋС‚РµСЂР°.
         Err(e) if e.is_offline() => match local(&ctx).await.and_then(|st| st.folders()) {

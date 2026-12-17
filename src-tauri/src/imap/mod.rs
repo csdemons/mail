@@ -6,6 +6,7 @@
 
 mod prelude;
 mod connect;
+mod counts;
 mod folders;
 mod content;
 mod messages;
@@ -15,7 +16,7 @@ mod diagnostics;
 
 pub use connect::*;
 pub use folders::*;
-pub(crate) use folders::{folder_tree, list_imap_folder_tree, shared_mailboxes};
+pub(crate) use folders::{folder_tree, list_imap_folder_tree, shared_mailboxes, update_counts};
 pub use content::*;
 pub use messages::*;
 pub use sending::*;
