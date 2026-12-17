@@ -14,12 +14,19 @@ export default function SitePanel({ scope, site, active = true, configure, toggl
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [attempt, retry] = useState(0)
+  const [trial, setTrial] = useState(false)
   const [error, setError] = useState('')
   const [blocked, setBlocked] = useState<SiteBlock[]>([])
   const [diagnosticsFailed, setDiagnosticsFailed] = useState(false)
   const [hint, setHint] = useState('')
   const controls = useRef<((action: 'back' | 'forward' | 'reload') => void) | null>(null)
   const { key, session } = scope
+  function switchProfile() {
+    const message = trial
+      ? 'Закрыть проверочный сеанс и открыть исходный адрес в обычном профиле?'
+      : 'Закрыть текущую страницу и открыть исходный адрес в новом профиле WebView2? Обычные cookies сохранятся.'
+    if (window.confirm(message + ' Сначала сохраните изменения в документах.')) setTrial(!trial)
+  }
   useEffect(() => {
     const element = box.current
     if (!element) return
@@ -32,10 +39,11 @@ export default function SitePanel({ scope, site, active = true, configure, toggl
     let frame = 0
     let unsubscribe: (() => void) | undefined
     setError('')
+    setHint('')
     setBlocked([])
     setDiagnosticsFailed(false)
     const request = (action: 'open' | 'resize' | 'hide' | 'close' | 'back' | 'forward' | 'reload', bounds: number[] = [0, 0, 0, 0]) =>
-      api.sitePanel({ key, session }, id, action, action === 'open' ? site.url : '', bounds)
+      api.sitePanel({ key, session }, id, trial && action === 'open' ? 'open-trial' : action, action === 'open' ? site.url : '', bounds)
     controls.current = (action) => {
       if (!created || !alive || failed) return
       setBlocked([])
@@ -116,7 +124,7 @@ export default function SitePanel({ scope, site, active = true, configure, toggl
         if (created) await request('close')
       }).catch(() => undefined)
     }
-  }, [site.url, key, session, attempt])
+  }, [site.url, key, session, attempt, trial])
 
   return <section className="module-view site-panel" hidden={!active} aria-label={site.name}>
     <div className="site-bar">
@@ -127,9 +135,11 @@ export default function SitePanel({ scope, site, active = true, configure, toggl
       {toggleFavorite && <button className="icon-button site-fav" aria-pressed={!!site.favorite} onClick={toggleFavorite}
         title="Избранное" aria-label="Избранное"><Star size={16} fill={site.favorite ? 'currentColor' : 'none'} /></button>}
       {configure && <button className="secondary-button" onClick={configure}><Settings2 size={15} /> Изменить адрес</button>}
+      {configure && <button className="text-button" onClick={switchProfile}>{trial ? 'Вернуться в обычный профиль' : 'Чистый сеанс'}</button>}
       <button className="text-button" onClick={separate}>В окне</button>
       <button className="secondary-button" onClick={browser}><ExternalLink size={15} /> В браузере</button>
     </div>
+    {trial && <p role="status">Проверка в отдельном профиле WebView2. Кнопка «В окне» использует обычный профиль.</p>}
     {diagnosticsFailed && <p role="status">Диагностика подключилась с задержкой или недоступна. Сообщения о блокировках могли не поступить.</p>}
     {blocked.length > 0 && <div className="site-blocked" role="status">
       <div>{blocked.map((item) => <div key={item.reason}>{blockText(item)}</div>)}

@@ -68,12 +68,14 @@ test('права получает только главная страница, 
   assert.ok(!(await read('message-window')).permissions.includes('allow-site-panel'))
 })
 
-test('панель открывается один раз, скрывается под настройками и закрывается при уходе', async () => {
+for (const trial of [false, true]) test(`панель открывается один раз, скрывается и закрывается при уходе (${trial ? 'проверка' : 'обычный сеанс'})`, async () => {
   const panel = await readFile(new URL('../src/SitePanel.tsx', import.meta.url), 'utf8')
   const js = ts.transpileModule(panel, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
     fileName: 'SitePanel.tsx',
   }).outputText
+  let switchProfile, stateIndex = 0
+  const state = []
   let cleanup, schedule, frame, modal = false, width = 750
   let subscribe, registered, unregistered = 0, listener, blocks = []
   const ready = new Promise((resolve) => { subscribe = resolve })
@@ -83,10 +85,13 @@ test('панель открывается один раз, скрывается 
   const context = {
     URL, exports: {},
     require: (name) => ({
-      react: { useRef: () => ({ current: el }), useState: (x) => [x, (next) => {
-        if (Array.isArray(x)) blocks = typeof next === 'function' ? next(blocks) : next
-      }], useEffect: (run) => { cleanup = run() } },
-      'react/jsx-runtime': { jsx() {}, jsxs() {} },
+      react: { useRef: () => ({ current: el }), useState: (x) => {
+        const i = stateIndex++
+        return [state[i] ?? x, (next) => {
+          state[i] = typeof next === 'function' ? next(state[i] ?? x) : next
+          if (Array.isArray(x)) blocks = state[i]
+      }] }, useEffect: (run) => { cleanup = run() } },
+      'react/jsx-runtime': { jsx(tag, props) { if (props.children === 'Чистый сеанс') switchProfile = props.onClick }, jsxs() {} },
       'lucide-react': {},
       './api': { api: { sitePanel: async (...args) => { calls.push(args) } }, errorText: String },
       './externalSites': { ...mod, newSiteId: () => 'panel1' },
@@ -97,7 +102,7 @@ test('панель открывается один раз, скрывается 
       } },
     })[name],
     document: { ...events, querySelector: () => modal, elementFromPoint: () => el },
-    window: { ...events, setTimeout, clearTimeout, devicePixelRatio: 1.5 }, innerWidth: 1200, innerHeight: 900,
+    window: { ...events, confirm: () => true, setTimeout, clearTimeout, devicePixelRatio: 1.5 }, innerWidth: 1200, innerHeight: 900,
     ResizeObserver: class { constructor(cb) { schedule = cb } observe() {} disconnect() {} },
     MutationObserver: class { observe() {} disconnect() {} },
     requestAnimationFrame: (fn) => { frame = fn; return 1 }, cancelAnimationFrame() {},
@@ -106,7 +111,16 @@ test('панель открывается один раз, скрывается 
   runInNewContext(js, context)
   const scope = { key: 'profile', session: '42' }
   const url = 'https://doc.example.ru/'
-  context.exports.default({ scope, site: { name: 'Docs', url } })
+  const render = () => {
+    stateIndex = 0
+    context.exports.default({ scope, site: { name: 'Docs', url }, configure() {} })
+  }
+  render()
+  if (trial) {
+    switchProfile()
+    cleanup()
+    render()
+  }
   const settle = () => new Promise((resolve) => setImmediate(resolve))
   const tick = async () => { schedule(); frame(); await settle() }
   assert.deepEqual(registered, ['site-panel-blocked', 'Webview', 'main'])
@@ -132,10 +146,10 @@ test('панель открывается один раз, скрывается 
   await tick()
   cleanup()
   await settle()
-  assert.equal(unregistered, 1)
+  assert.equal(unregistered, trial ? 2 : 1)
   send('panel1', 'navigation', 'https://old.example.org')
   assert.equal(blocks[0].address, 'https://login.example.org')
-  assert.deepEqual(calls.map((args) => args[2]), ['open', 'resize', 'hide', 'resize', 'close'])
+  assert.deepEqual(calls.map((args) => args[2]), [trial ? 'open-trial' : 'open', 'resize', 'hide', 'resize', 'close'])
   assert.ok(calls.every(([s, id]) => s.session === '42' && s.key === 'profile' && id === 'panel1'))
   assert.equal(calls[0][3], url)
   assert.deepEqual(calls[1][4], [96, 120, 1065, 750])
