@@ -36,6 +36,7 @@ pub(crate) enum Backend {
 }
 
 pub struct Connection {
+    pub(super) counts: super::counts::Counts,
     pub(crate) move_phase: super::transfer::MovePhase,
     pub(crate) backend: Backend,
     pub(crate) selected: Option<String>,
@@ -52,7 +53,7 @@ pub async fn connect(creds: &Credentials) -> Result<Connection> {
     if let Some(url) = &creds.ews {
         let key = format!("{}@{}", creds.username.to_lowercase(), creds.host.to_lowercase());
         let ews = crate::ews::connect(url, &creds.username, &creds.password, &key).await?;
-        return Ok(Connection { move_phase: Default::default(), backend: Backend::Ews(Box::new(ews)), selected: None, creds: creds.clone(), raw_cache: None });
+        return Ok(Connection { counts: Default::default(), move_phase: Default::default(), backend: Backend::Ews(Box::new(ews)), selected: None, creds: creds.clone(), raw_cache: None });
     }
     let tcp = tokio::time::timeout(
         CONNECT_TIMEOUT,
@@ -91,6 +92,7 @@ pub async fn connect(creds: &Credentials) -> Result<Connection> {
     })?;
 
     Ok(Connection {
+        counts: Default::default(),
         move_phase: Default::default(),
         backend: Backend::Imap(Box::new(session)),
         selected: None,

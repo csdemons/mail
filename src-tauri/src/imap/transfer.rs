@@ -90,10 +90,9 @@ where T: AsyncRead + AsyncWrite + Unpin + std::fmt::Debug + Send {
 
 /// Не запрашиваем полный список UID большой папки только ради счётчика.
 pub(super) async fn visible_counts<T>(
-    imap: &mut async_imap::Session<T>, folder: &str,
+    imap: &mut async_imap::Session<T>, exists: u32,
 ) -> async_imap::error::Result<(u32, u32)>
 where T: AsyncRead + AsyncWrite + Unpin + std::fmt::Debug + Send {
-    let exists = imap.examine(folder).await?.exists;
     if exists == 0 { return Ok((0, 0)); }
     let deleted = imap.uid_search("DELETED").await?.len() as u32;
     let total = exists.saturating_sub(deleted);
@@ -131,6 +130,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn warm_folders_need_one_status_each_and_flags_invalidate_counts() {
+        let (mut client, mut server) = pair().await;
+        let scenario = async {
+            reply(&mut server, "CAPABILITY", "* CAPABILITY IMAP4rev1 CONDSTORE\r\n", "OK").await;
+            for round in 0..3 {
+                for n in 0..100 {
+                    let changed = round == 2 && n == 7;
+                    let seq = if changed { 12 } else { 11 };
+                    if round > 0 || n == 0 {
+                        let data = format!("* STATUS F{n} (UIDVALIDITY 1 UIDNEXT 21 MESSAGES 3 HIGHESTMODSEQ {seq})\r\n");
+                        reply(&mut server, &format!("STATUS \"F{n}\" (UIDVALIDITY UIDNEXT MESSAGES HIGHESTMODSEQ)"), &data, "OK").await;
+                    }
+                    if round == 0 || changed {
+                        let data = format!("* 3 EXISTS\r\n* OK [UIDVALIDITY 1] valid\r\n* OK [UIDNEXT 21] next\r\n* OK [HIGHESTMODSEQ {seq}] modseq\r\n");
+                        reply(&mut server, "EXAMINE", &data, "OK").await;
+                        reply(&mut server, "UID SEARCH DELETED", if changed { "* SEARCH 9 10\r\n" } else { "* SEARCH 9\r\n" }, "OK").await;
+                        reply(&mut server, "UID SEARCH UNDELETED UNSEEN", "* SEARCH 7\r\n", "OK").await;
+                    }
+                }
+            }
+        };
+        let request = async {
+            let mut cache = super::super::counts::Counts::default();
+            for round in 0..3 {
+                for n in 0..100 {
+                    let count = cache.get(&mut client, &format!("F{n}"), false).await.unwrap();
+                    assert_eq!(count, if round == 2 && n == 7 { (1, 1) } else { (2, 1) });
+                }
+            }
+        };
+        tokio::join!(request, scenario);
+    }
+
+    #[tokio::test]
+    async fn missing_modseq_never_hides_a_deleted_flag_change() {
+        let (mut client, mut server) = pair().await;
+        let scenario = async {
+            reply(&mut server, "CAPABILITY", "* CAPABILITY IMAP4rev1\r\n", "OK").await;
+            for i in 0..2 {
+                reply(&mut server, "EXAMINE", "* 2 EXISTS\r\n* OK [UIDVALIDITY 1] valid\r\n* OK [UIDNEXT 21] next\r\n", "OK").await;
+                reply(&mut server, "UID SEARCH DELETED", if i == 0 { "* SEARCH\r\n" } else { "* SEARCH 7\r\n" }, "OK").await;
+                reply(&mut server, "UID SEARCH UNDELETED UNSEEN", if i == 0 { "* SEARCH 7\r\n" } else { "* SEARCH\r\n" }, "OK").await;
+            }
+        };
+        let request = async {
+            let mut cache = super::super::counts::Counts::default();
+            assert_eq!(cache.get(&mut client, "F", false).await.unwrap(), (2, 1));
+            assert_eq!(cache.get(&mut client, "F", false).await.unwrap(), (1, 0));
+        };
+        tokio::join!(request, scenario);
+    }
+
+    #[tokio::test]
     async fn server_atoms_are_not_debug_strings() {
         let (mut client, mut server) = pair().await;
         let (caps, ()) = tokio::join!(client.capabilities(),
@@ -150,7 +202,8 @@ mod tests {
             reply(&mut server, "UID FETCH", "* 1 FETCH (UID 7 FLAGS ())\r\n* 2 FETCH (UID 9 FLAGS (\\Deleted))\r\n", "OK fetched").await;
         };
         let request = async {
-            assert_eq!(visible_counts(&mut client, "INBOX").await.unwrap(), (2, 1));
+            let mb = client.examine("INBOX").await.unwrap();
+            assert_eq!(visible_counts(&mut client, mb.exists).await.unwrap(), (2, 1));
             let flags: Vec<Fetch> = client.uid_fetch("7,9", "(UID FLAGS)").await.unwrap().try_collect().await.unwrap();
             assert_eq!(flags.iter().filter(|f| visible(f)).filter_map(|f| f.uid).collect::<Vec<_>>(), vec![7]);
         };

@@ -181,3 +181,125 @@ test('события notify_push во время проверки дают од�
   await h.respond()
   assert.equal(h.clock.pending, 1)
 })
+
+// Реальный хук активного ящика, управляемое время и задержки команд Tauri.
+const hookSource = await readFile(new URL('../src/useNewMailPolling.ts', import.meta.url), 'utf8')
+const hookJs = ts.transpileModule(hookSource, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  fileName: 'useNewMailPolling.ts',
+}).outputText
+const { runInNewContext } = await import('node:vm')
+
+function mailHook(t, { poll, list, folders = [], exchange = false, shared = true }) {
+  const clock = fakeClock()
+  const calls = [], notices = [], loads = [], trees = []
+  const refs = []
+  let hook = 0
+  let stop
+  const context = {
+    exports: {}, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout,
+    performance: { now: () => clock.now },
+    require: (id) => ({
+      react: {
+        useRef: (current) => refs[hook++] ??= { current },
+        useEffect: (run, deps) => {
+          if (Array.isArray(deps[0])) run()
+          else if (!stop) stop = run()
+        },
+      },
+      './api': { api: {
+        pollNewMail: async (...args) => { calls.push([clock.now, ...args]); return poll(...args) },
+        listFolders: async () => { calls.push([clock.now, 'LIST']); return list() },
+      } },
+      './notifications': { appInFront: () => true },
+      './FolderPicker': { sharedMailboxOf: (_, f) => f.id.startsWith('shared/') ? 'shared' : null },
+      './mailLabels': { senderLabel: () => 'Sender' },
+    })[id],
+  }
+  runInNewContext(hookJs, context)
+  const opts = {
+    exchange, folderIdRef: { current: 'INBOX' }, pollSecs: { current: 60 },
+    prefsRef: { current: { mail: true, shared } }, setNotice: (s) => notices.push(s),
+    setFolders: (v) => trees.push(v), loadFirstPage: async (id) => loads.push(id),
+  }
+  const render = (all) => { hook = 0; context.exports.useNewMailPolling({ ...opts, folders: all }) }
+  render(folders)
+  t.after(() => stop())
+  return { calls, trees, notices, loads, stop, clock, render }
+}
+
+const primary = { id: 'INBOX', role: 'inbox', selectable: true, unseen: 0 }
+const empty = { items: [], lastUid: 0 }
+const one = { items: [{ uid: 1 }], lastUid: 1 }
+
+test('запоздавшее дерево сразу инициализирует подключённый ящик без повторного LIST', async (t) => {
+  const h = mailHook(t, { list: () => [], poll: () => empty })
+  await h.clock.advance(9000)
+  h.render([primary, { ...primary, id: 'shared/team/INBOX' }])
+  await flush()
+  h.render([primary])
+  assert.deepEqual(h.calls, [[1003000, 'INBOX', 0, 0], [1009000, 'shared/team/INBOX', 0, 0]])
+})
+
+test('пустой INBOX получает первое письмо во время длинного обхода, без второго LIST', async (t) => {
+  const slow = deferred()
+  let n = 0
+  const h = mailHook(t, { list: () => slow.promise, poll: () => ++n === 3 ? one : empty })
+  await h.clock.advance(123000)
+  assert.deepEqual(h.calls, [
+    [1003000, 'INBOX', 0, 0],
+    [1063000, 'INBOX', 0, 5], [1063000, 'LIST'],
+    [1123000, 'INBOX', 0, 5],
+  ])
+  assert.equal(h.notices.length, 1)
+  assert.deepEqual(h.loads, ['INBOX'])
+  h.stop()
+  slow.resolve([primary])
+  await flush()
+  assert.equal(h.trees.length, 0)
+  assert.equal(h.clock.pending, 0)
+})
+
+test('15 секунд ответа не растягивают период до 75 секунд, ошибка не сбрасывает UID', async (t) => {
+  const slow = deferred()
+  let n = 0
+  const h = mailHook(t, {
+    list: () => [primary],
+    poll: () => {
+      if (++n === 1) return slow.promise
+      if (n === 2) throw Error('offline')
+      return { items: [{ uid: 10 }], lastUid: 10 }
+    },
+  })
+  await h.clock.advance(18000)
+  slow.resolve({ items: [], lastUid: 9 })
+  await flush()
+  await h.clock.advance(105000)
+  assert.deepEqual(h.calls.filter(c => c[1] === 'INBOX'), [
+    [1003000, 'INBOX', 0, 0], [1063000, 'INBOX', 9, 5], [1123000, 'INBOX', 9, 5],
+  ])
+  assert.equal(h.notices.length, 1)
+})
+
+test('подключённые ящики учитывают настройку, рост папки правил по-прежнему проверяется', async (t) => {
+  const team = { ...primary, id: 'shared/team/INBOX' }
+  const rule = { ...primary, id: 'Rules', role: 'other' }
+  for (const shared of [false, true]) {
+    const h = mailHook(t, {
+      folders: [primary, team, rule], shared,
+      list: () => [primary, team, { ...rule, unseen: 1 }],
+      poll: (id, _, limit) => id !== 'INBOX' && limit ? one : empty,
+    })
+    await h.clock.advance(63000)
+    assert.equal(h.calls.filter(c => c[1] === team.id).length, shared ? 2 : 0)
+    assert.equal(h.calls.filter(c => c[1] === rule.id).length, 1)
+    assert.equal(h.notices.length, shared ? 2 : 1)
+    assert.equal(h.loads.length, 0)
+  }
+})
+
+test('Exchange получает фактическое имя из списка без дополнительного запроса INBOX', async (t) => {
+  const h = mailHook(t, { exchange: true, list: () => [{ ...primary, id: 'EWS-Inbox' }], poll: () => empty })
+  await h.clock.advance(3000)
+  assert.deepEqual(h.calls, [[1003000, 'LIST'], [1003000, 'EWS-Inbox', 0, 0]])
+})

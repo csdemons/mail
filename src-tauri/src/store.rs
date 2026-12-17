@@ -86,6 +86,7 @@ struct FolderIndex {
 
 #[derive(Default)]
 struct Inner {
+    folders_revision: u64,
     folders: Option<Vec<Folder>>,
     index: HashMap<String, FolderIndex>,
     /// Все индексы папок прочитаны с диска (для поиска).
@@ -409,6 +410,7 @@ impl Store {
 
     pub fn set_folders(&self, folders: &[Folder]) {
         let mut inner = self.lock();
+        inner.folders_revision = inner.folders_revision.wrapping_add(1);
         inner.folders = Some(folders.to_vec());
         inner.dirty.insert("\u{0}folders".into());
     }
@@ -663,16 +665,29 @@ pub async fn run_sync(store: Arc<Store>, creds: Credentials) {
 
 async fn sync_once(store: &Store, creds: &Credentials) -> Result<()> {
     let mut conn = imap::connect(creds).await?;
-    let folders = imap::list_folders(&mut conn).await?;
-    store.set_folders(&folders);
+    let revision = store.lock().folders_revision;
+    let mut folders = imap::folder_tree(&mut conn).await?;
+    if conn.is_ews() {
+        store.set_folders(&folders);
+    } else {
+        // LIST не содержит счётчиков. Сохраняем старые до FETCH FLAGS, в том числе
+        // у общих папок, которые этот индексатор не открывает.
+        let previous: HashMap<_, _> = store.folders().unwrap_or_default().into_iter()
+            .map(|f| (f.id, (f.total, f.unseen))).collect();
+        for f in folders.iter_mut().filter(|f| f.selectable) {
+            if let Some(&counts) = previous.get(&f.id) {
+                (f.total, f.unseen) = counts;
+            }
+        }
+    }
     // Сначала «Входящие», затем остальные свои папки; общие ящики не индексируем.
-    let mut order: Vec<&Folder> = folders.iter().filter(|f| f.selectable && !imap::is_shared(f)).collect();
+    let mut order: Vec<_> = folders.iter_mut().filter(|f| f.selectable && !imap::is_shared(f)).collect();
     order.sort_by_key(|f| f.role != imap::FolderRole::Inbox);
     for f in order {
         if store.is_closed() {
             break;
         }
-        if let Err(e) = sync_folder(store, &mut conn, &f.id).await {
+        if let Err(e) = sync_folder(store, &mut conn, f).await {
             log::warn!("local store: folder sync failed: {e}");
             if e.is_connection() {
                 return Err(e);
@@ -680,13 +695,27 @@ async fn sync_once(store: &Store, creds: &Credentials) -> Result<()> {
         }
         store.flush();
     }
+    // Пишем дерево один раз. Не затираем более свежий снимок от интерфейса.
+    if !conn.is_ews() && !store.is_closed() {
+        let mut inner = store.lock();
+        if inner.folders_revision == revision {
+            inner.folders = Some(folders);
+            inner.dirty.insert("\u{0}folders".into());
+        }
+    }
     conn.logout().await;
     Ok(())
 }
 
-async fn sync_folder(store: &Store, conn: &mut imap::Connection, folder: &str) -> Result<()> {
+async fn sync_folder(store: &Store, conn: &mut imap::Connection, entry: &mut Folder) -> Result<()> {
+    let folder = entry.id.as_str();
     let (validity, flags) = imap::folder_flags(conn, folder).await?;
     let now = chrono::Utc::now().timestamp();
+    // folder_flags уже исключил Deleted, ещё два UID SEARCH не нужны.
+    if !conn.is_ews() {
+        entry.total = flags.len() as u32;
+        entry.unseen = flags.iter().filter(|(_, f)| f.unread).count() as u32;
+    }
     let missing: Vec<u32> = {
         let mut inner = store.lock();
         let idx = store.ensure_loaded(&mut inner, folder);
