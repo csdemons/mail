@@ -1968,3 +1968,87 @@ button, .module, .message-row, .filter-chip, .text-button, .icon-button,
 .site-surface { flex: 1; min-height: 0; min-width: 0; }
 .site-cards .external-card { flex-wrap: wrap; }
 .site-cards .external-text { min-width: 130px; overflow-wrap: anywhere; }
+
+/* Новогодний орнамент окна письма. Показывается только в сезон (декабрь — первая
+   половина января) и только в интерфейсе: в HTML письма декорации не попадают. */
+.compose-modal.has-new-year { padding-top: 58px; isolation: isolate; }
+.compose-window .compose-modal.has-new-year { padding-top: 56px; }
+.new-year-ornament {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+  border-radius: inherit;
+  --ny-pine: #3f8b5c;
+  --ny-pine-2: #63a97a;
+  --ny-gold: #d6a23e;
+  --ny-red: #c94f4f;
+  --ny-blue: #5b83c5;
+  --ny-snow: #a9c6ec;
+}
+.theme-dark .new-year-ornament {
+  --ny-pine: #63b47e;
+  --ny-pine-2: #8bd09f;
+  --ny-snow: #d7e7ff;
+}
+.new-year-ornament .ny-branch {
+  position: absolute;
+  top: 0;
+  width: min(43%, 300px);
+  height: 44px;
+  display: block;
+  overflow: visible;
+}
+.new-year-ornament .ny-branch-left { left: 0; }
+.new-year-ornament .ny-branch-right { right: 0; transform: scaleX(-1); }
+.new-year-ornament .ny-stem {
+  fill: none;
+  stroke: var(--ny-pine);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.new-year-ornament .ny-needles {
+  fill: none;
+  stroke: var(--ny-pine-2);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.new-year-ornament .ny-string {
+  stroke: var(--ny-gold);
+  stroke-width: 0.9;
+  stroke-linecap: round;
+  opacity: 0.9;
+}
+.new-year-ornament .ny-ball {
+  stroke: rgba(255, 255, 255, 0.35);
+  stroke-width: 0.6;
+}
+.new-year-ornament .ny-snow {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.new-year-ornament .ny-flake {
+  position: absolute;
+  top: -10px;
+  display: block;
+  color: var(--ny-snow);
+  opacity: 0;
+  animation-name: ny-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes ny-snow-fall {
+  0% { transform: translate3d(0, -10px, 0) rotate(0deg); opacity: 0; }
+  15% { opacity: 0.7; }
+  80% { opacity: 0.7; }
+  100% { transform: translate3d(0, 110vh, 0) rotate(180deg); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .new-year-ornament .ny-flake {
+    animation: none;
+    opacity: 0.5;
+    transform: translateY(10px);
+  }
+}

@@ -29,6 +29,7 @@ const drafting = await load('drafting.ts')
 const prefsMod = await load('modulePrefs.ts')
 const badges = await load('railBadges.ts')
 const themeMod = await load('personalTheme.ts')
+const newYearMod = await load('newYear.ts')
 
 test('адрес с именем приводится к чистому и в нижнем регистре; доверие без учёта регистра', () => {
   assert.equal(trustedMod.bareAddress('Иванов Иван <IVAN@Corp.RU>'), 'ivan@corp.ru')
@@ -82,4 +83,13 @@ test('персонализация: угол градиента ограниче
   assert.equal(bad.wallpaper.kind, 'none', 'внешние URL в фон не попадают')
   const solid = themeMod.normalizeTheme({ ...base, wallpaper: { kind: 'solid', color: '#ABCDEF' } })
   assert.equal(themeMod.wallpaperCss(solid.wallpaper), '#abcdef')
+})
+
+test('новогодний орнамент включается только в праздничный сезон', () => {
+  assert.equal(newYearMod.isNewYearSeason(new Date(2026, 10, 30)), false, 'ноябрь — рано')
+  assert.equal(newYearMod.isNewYearSeason(new Date(2026, 11, 1)), true, 'декабрь — пора')
+  assert.equal(newYearMod.isNewYearSeason(new Date(2027, 0, 1)), true, 'первое января')
+  assert.equal(newYearMod.isNewYearSeason(new Date(2027, 0, 15)), true, 'до середины января')
+  assert.equal(newYearMod.isNewYearSeason(new Date(2027, 0, 16)), false, 'после праздников исчезает')
+  assert.equal(newYearMod.isNewYearSeason(new Date(2027, 1, 1)), false, 'февраль — нет')
 })
