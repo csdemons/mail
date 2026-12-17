@@ -129,6 +129,7 @@ pub(crate) async fn apply(app: &AppHandle, ctx: &AccountCtx, id: &str, action: &
     let (a, b) = (id.to_owned(), id.to_owned());
     let builder = WebviewBuilder::new(label.clone(), WebviewUrl::External(target))
         .data_directory(dir)
+        .additional_browser_args(crate::host::ACCOUNT_WEBVIEW_ARGS)
         .incognito(trial)
         .disable_drag_drop_handler()
         .on_navigation(move |u| {
