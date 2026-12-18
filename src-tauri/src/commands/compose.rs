@@ -438,7 +438,10 @@ pub(crate) async fn deliver(ctx: &AccountCtx, raw: &[u8], built: Option<&lettre:
     if ctx.creds.ews.is_some() {
         return Ok(SendResult { saved_to: None, warning: None, queued: false });
     }
-    match append_sent_as(ctx, raw).await {
+    // В «Отправленные» — без заголовка Bcc: получатели скрытой копии не должны
+    // раскрываться из копии письма. На провод Bcc тоже не уходит (см. smtp::send_raw).
+    let sent = smtp::strip_header(raw, "bcc");
+    match append_sent_as(ctx, &sent).await {
         Ok(folder) => Ok(SendResult { saved_to: Some(folder), warning: None, queued: false }),
         Err(e) => Ok(SendResult { saved_to: None, warning: Some(format!("Письмо отправлено, но копия не сохранена в «Отправленные»: {e}")), queued: false }),
     }
@@ -537,6 +540,7 @@ pub async fn draft_save(
     key: String,
     to: String,
     cc: String,
+    bcc: String,
     subject: String,
     body: String,
     html: Option<String>,
@@ -560,6 +564,7 @@ pub async fn draft_save(
         from_address,
         to: smtp::split_addresses(&to),
         cc: smtp::split_addresses(&cc),
+        bcc: smtp::split_addresses(&bcc),
         subject,
         body,
         html,
@@ -610,6 +615,7 @@ pub async fn send_message(
     state: State<'_, AppState>,
     to: String,
     cc: String,
+    bcc: String,
     subject: String,
     body: String,
     html: Option<String>,
@@ -643,6 +649,7 @@ pub async fn send_message(
         from_address,
         to: smtp::split_addresses(&to),
         cc: smtp::split_addresses(&cc),
+        bcc: smtp::split_addresses(&bcc),
         subject,
         body,
         html,
@@ -986,6 +993,7 @@ pub async fn template_save(state: State<'_, AppState>, name: String, text: Strin
         from_address: profile.email(),
         to: vec![profile.email()],
         cc: vec![],
+        bcc: vec![],
         subject: name,
         body: text,
         html,

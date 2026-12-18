@@ -115,6 +115,7 @@ export interface AttachmentInfo {
 
 export interface MessageDetail extends MessageSummary {
   cc: string[]
+  bcc: string[]
   messageId: string | null
   references: string | null
   replyTo: string | null
@@ -241,6 +242,7 @@ export interface Draft {
   mode: 'new' | 'reply' | 'replyAll' | 'forward'
   to: string
   cc: string
+  bcc: string
   subject: string
   body: string
   inReplyTo: string | null

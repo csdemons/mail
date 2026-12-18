@@ -50,6 +50,14 @@ test('предупреждение о внешнем адресе снимает
   assert.equal(drafting.checkRecipients({ ...base, mode: 'off' }), null, 'режим «выключено» не предупреждает')
 })
 
+test('скрытая копия участвует в проверке внешних получателей', () => {
+  const check = drafting.checkRecipients({
+    to: 'me@corp.ru', cc: '', bcc: 'client@external.ru', ownAddress: 'me@corp.ru', internalDomains: ['corp.ru'],
+    mode: 'smart', hasAttachments: false, knownDomains: new Set(['corp.ru']),
+  })
+  assert.equal(check?.external[0]?.address, 'client@external.ru')
+})
+
 test('обязательные разделы нельзя выключить, необязательные уважаются', () => {
   globalThis.localStorage = new Store()
   globalThis.localStorage.setItem('rrcki-mail.modules', JSON.stringify({ chat: false, files: false, deck: false, mail: false, junk: true }))

@@ -15,6 +15,7 @@ async fn main() {
             from_address: user.clone(),
             to: vec![rcpt],
             cc: vec![],
+            bcc: vec![],
             subject: "Проверка отправки RRCKI Mail".into(),
             body: "Тестовое письмо.\nЕсли вы его видите — SMTP работает.".into(),
             html: None,

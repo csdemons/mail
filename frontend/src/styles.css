@@ -157,6 +157,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .compose-field textarea { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; resize: none; line-height: 1.45; overflow-y: hidden; }
 .compose-field.recipient-field { align-items: flex-start; }
 .compose-field.recipient-field > span { padding-top: 2px; }
+.compose-field.bcc-field > span { width: 64px; }
 .compose-body { min-height: 200px; resize: vertical; border: 0; outline: 0; padding: 16px 2px; background: transparent; color: inherit; }
 .compose-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding-top: 13px; }
 .compose-footer span { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 11px; }
