@@ -49,6 +49,17 @@ export default function AppearanceSettings({ accountKey }: { accountKey: string 
         </span>
       </label>
       <label>
+        <span>Праздничная рамка</span>
+        <select value={a.winterFrame} onChange={(e) => {
+          const value = e.currentTarget.value
+          setAppearance({ winterFrame: value === 'always' || value === 'off' ? value : 'auto' })
+        }}>
+          <option value="auto">С 1 декабря по 15 января</option>
+          <option value="always">Всегда</option>
+          <option value="off">Выключена</option>
+        </select>
+      </label>
+      <label>
         <span>Цвет кнопок и выделения</span>
         <span className="accent-colors" role="radiogroup" aria-label="Цвет">
           {ACCENTS.map((c, i) => (

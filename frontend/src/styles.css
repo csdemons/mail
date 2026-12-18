@@ -1969,86 +1969,82 @@ button, .module, .message-row, .filter-chip, .text-button, .icon-button,
 .site-cards .external-card { flex-wrap: wrap; }
 .site-cards .external-text { min-width: 130px; overflow-wrap: anywhere; }
 
-/* Новогодний орнамент окна письма. Показывается только в сезон (декабрь — первая
-   половина января) и только в интерфейсе: в HTML письма декорации не попадают. */
-.compose-modal.has-new-year { padding-top: 58px; isolation: isolate; }
-.compose-window .compose-modal.has-new-year { padding-top: 56px; }
-.new-year-ornament {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: -1;
-  border-radius: inherit;
-  --ny-pine: #3f8b5c;
-  --ny-pine-2: #63a97a;
-  --ny-gold: #d6a23e;
-  --ny-red: #c94f4f;
-  --ny-blue: #5b83c5;
-  --ny-snow: #a9c6ec;
-}
-.theme-dark .new-year-ornament {
-  --ny-pine: #63b47e;
-  --ny-pine-2: #8bd09f;
-  --ny-snow: #d7e7ff;
-}
-.new-year-ornament .ny-branch {
-  position: absolute;
-  top: 0;
-  width: min(43%, 300px);
-  height: 44px;
-  display: block;
-  overflow: visible;
-}
-.new-year-ornament .ny-branch-left { left: 0; }
-.new-year-ornament .ny-branch-right { right: 0; transform: scaleX(-1); }
-.new-year-ornament .ny-stem {
-  fill: none;
-  stroke: var(--ny-pine);
-  stroke-width: 2.4;
-  stroke-linecap: round;
-}
-.new-year-ornament .ny-needles {
-  fill: none;
-  stroke: var(--ny-pine-2);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
-.new-year-ornament .ny-string {
-  stroke: var(--ny-gold);
-  stroke-width: 0.9;
-  stroke-linecap: round;
-  opacity: 0.9;
-}
-.new-year-ornament .ny-ball {
-  stroke: rgba(255, 255, 255, 0.35);
-  stroke-width: 0.6;
-}
-.new-year-ornament .ny-snow {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-}
-.new-year-ornament .ny-flake {
-  position: absolute;
-  top: -10px;
-  display: block;
-  color: var(--ny-snow);
-  opacity: 0;
-  animation-name: ny-snow-fall;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-}
-@keyframes ny-snow-fall {
-  0% { transform: translate3d(0, -10px, 0) rotate(0deg); opacity: 0; }
-  15% { opacity: 0.7; }
-  80% { opacity: 0.7; }
-  100% { transform: translate3d(0, 110vh, 0) rotate(180deg); opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .new-year-ornament .ny-flake {
-    animation: none;
-    opacity: 0.5;
-    transform: translateY(10px);
+/* Рамка занимает собственное место по краям клиентской области. */
+.winter-frame { display: none; }
+@media screen {
+  html.winter-enabled {
+    --winter-top: 32px;
+    --winter-bottom: 18px;
+    --winter-side: 14px;
+    --winter-height: calc(100vh / var(--css-zoom, 1) - var(--winter-top) - var(--winter-bottom));
+    --winter-bg: #f0f7f6;
   }
+  html.winter-enabled.theme-dark { --winter-bg: #112931; }
+  .winter-enabled #root { padding: var(--winter-top) var(--winter-side) var(--winter-bottom); }
+  .winter-enabled #root > .app-shell,
+  .winter-enabled #root > .splash,
+  .winter-enabled #root > .login-screen,
+  .winter-enabled #root > .compose-window {
+    min-height: 0;
+    height: var(--winter-height);
+  }
+  .winter-enabled #root > .login-screen > .login-card { max-height: calc(var(--winter-height) - 48px); }
+  .winter-enabled #root > .compose-window { overflow: auto; }
+  .winter-enabled .compose-window .compose-modal,
+  .winter-enabled .compose-window-wait { min-height: var(--winter-height); }
+  /* При CSS-масштабе доступная ширина шапки может быть гораздо меньше 100vw. */
+  .winter-enabled .topbar { container-type: inline-size; }
+  .winter-enabled .account-switch > span:nth-child(2) { min-width: 0; }
+  .winter-enabled .account-switch strong, .winter-enabled .account-switch small {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  @container (max-width: 1100px) {
+    .winter-enabled .global-search-open { width: 36px; padding: 0; justify-content: center; }
+    .winter-enabled .global-search-open span, .winter-enabled .global-search-open kbd { display: none; }
+    .winter-enabled .account-switch { min-width: 0; }
+  }
+  @container (max-width: 840px) {
+    .winter-enabled .compose-top { padding: 10px; font-size: 0; gap: 0; }
+    .winter-enabled .brand { width: auto; flex-basis: auto; }
+    .winter-enabled .account-switch small { display: none; }
+  }
+  @container (max-width: 580px) {
+    .winter-enabled .brand span, .winter-enabled .account-switch span { display: none; }
+  }
+  .winter-frame {
+    display: block;
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    user-select: none;
+    background:
+      url('./assets/winter-trim.svg') left center / var(--winter-side) auto repeat-y,
+      url('./assets/winter-trim.svg') right center / var(--winter-side) auto repeat-y,
+      linear-gradient(var(--winter-bg), var(--winter-bg)) left / var(--winter-side) 100% no-repeat,
+      linear-gradient(var(--winter-bg), var(--winter-bg)) right / var(--winter-side) 100% no-repeat;
+  }
+  .winter-frame::before {
+    content: '';
+    position: absolute;
+    inset: var(--winter-top) var(--winter-side) var(--winter-bottom);
+    box-shadow: 0 0 0 1px #bc964963;
+  }
+  .winter-top, .winter-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: var(--winter-top);
+    background: var(--winter-bg) url('./assets/winter-garland.svg') center top / auto 100% repeat-x;
+  }
+  .winter-top { top: 0; }
+  .winter-bottom { bottom: 0; height: var(--winter-bottom); transform: scaleY(-1); }
+}
+@media screen and (max-width: 900px), screen and (max-height: 700px) {
+  html.winter-enabled { --winter-top: 22px; --winter-side: 9px; --winter-bottom: 12px; }
+}
+@media screen and (forced-colors: active) {
+  html.winter-enabled { --winter-top: 0px; --winter-side: 0px; --winter-bottom: 0px; }
+  .winter-frame { display: none; }
 }

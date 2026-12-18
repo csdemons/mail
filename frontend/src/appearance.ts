@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useState } from 'react'
 
+import type { WinterFrame } from './newYear'
 /**
  * Внешний вид на этом компьютере: масштаб интерфейса и размер текста сообщений и писем.
  * Хранится в localStorage (настройка рабочего места, а не учётной записи).
@@ -21,6 +22,7 @@ export interface Appearance {
   composeSize: number
   /** Цвет акцента (кнопки, выделение) — #rrggbb; '' — фирменный синий. */
   accent: string
+  winterFrame: WinterFrame
   /** Тема: светлая, тёмная или как в системе. */
   theme: 'light' | 'dark' | 'system'
 }
@@ -29,7 +31,7 @@ export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75]
 export const TEXT_MIN = 12
 export const TEXT_MAX = 22
 const KEY = 'atom.appearance'
-const DEFAULTS: Appearance = { zoom: 1, text: 14, density: 'normal', uiFont: '', readFont: '', composeFont: '', composeSize: 14, accent: '', theme: 'system' }
+const DEFAULTS: Appearance = { zoom: 1, text: 14, density: 'normal', uiFont: '', readFont: '', composeFont: '', composeSize: 14, accent: '', winterFrame: 'auto', theme: 'system' }
 export const COMPOSE_SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20, 24]
 
 /** Системный набор шрифтов интерфейса (как в styles.css). */
@@ -85,7 +87,8 @@ function read(): Appearance {
     if (v.theme === undefined) {
       try { const old = localStorage.getItem('rrcki-mail.theme'); if (old === 'dark' || old === 'light') theme = old } catch { /* нет хранилища */ }
     }
-    return { zoom, text, density, uiFont: cleanFont(v.uiFont), readFont: cleanFont(v.readFont), composeFont: cleanFont(v.composeFont), composeSize, accent: cleanAccent(v.accent), theme }
+    const winterFrame = v.winterFrame === 'off' || v.winterFrame === 'always' ? v.winterFrame : 'auto'
+    return { zoom, text, density, winterFrame, uiFont: cleanFont(v.uiFont), readFont: cleanFont(v.readFont), composeFont: cleanFont(v.composeFont), composeSize, accent: cleanAccent(v.accent), theme }
   } catch {
     return { ...DEFAULTS }
   }
@@ -93,6 +96,15 @@ function read(): Appearance {
 
 let current = read()
 const listeners = new Set<(a: Appearance) => void>()
+
+// Настройка рамки общая для уже открытых окон. Не сбрасываем их локальный масштаб.
+if (typeof window !== 'undefined') window.addEventListener('storage', (event) => {
+  if (event.key !== KEY && event.key !== null) return
+  const { winterFrame } = read()
+  if (winterFrame === current.winterFrame) return
+  current = { ...current, winterFrame }
+  listeners.forEach((l) => l(current))
+})
 
 /** Применить к окну: масштаб веб-движка (или CSS, если движок не умеет) и переменная размера текста. */
 export function applyAppearance(a: Appearance = current) {

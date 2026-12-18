@@ -93,3 +93,13 @@ test('новогодний орнамент включается только в
   assert.equal(newYearMod.isNewYearSeason(new Date(2027, 0, 16)), false, 'после праздников исчезает')
   assert.equal(newYearMod.isNewYearSeason(new Date(2027, 1, 1)), false, 'февраль — нет')
 })
+
+test('рамка во всех окнах учитывает настройку и местную границу сезона', () => {
+  const { showWinterFrame } = newYearMod
+  const last = new Date(2027, 0, 15, 23, 59, 59)
+  const after = new Date(2027, 0, 16, 0, 0, 0)
+  assert.equal(showWinterFrame('off', last), false)
+  assert.equal(showWinterFrame('always', after), true)
+  assert.equal(showWinterFrame('auto', last), true)
+  assert.equal(showWinterFrame('auto', after), false)
+})
