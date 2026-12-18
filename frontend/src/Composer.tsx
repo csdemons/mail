@@ -73,12 +73,13 @@ function replaceToken(value: string, replacement: string): string {
 /** Предел высоты поля адресатов: около пяти строк, дальше список прокручивается. */
 const ADDRESSES_MAX_PX = 110
 
-function RecipientField({ label, value, onChange, contacts, autoFocus }: {
+function RecipientField({ label, value, onChange, contacts, autoFocus, className }: {
   label: string
   value: string
   onChange: (v: string) => void
   contacts: Contact[]
   autoFocus?: boolean
+  className?: string
 }) {
   const [focused, setFocused] = useState(false)
   const [remote, setRemote] = useState<{ q: string; list: Contact[] }>({ q: '', list: [] })
@@ -123,7 +124,7 @@ function RecipientField({ label, value, onChange, contacts, autoFocus }: {
   }, [contacts, remote, token])
 
   return (
-    <label className="compose-field recipient-field">
+    <label className={`compose-field recipient-field ${className ?? ''}`}>
       <span>{label}</span>
       <textarea
         ref={fieldRef}
@@ -207,6 +208,8 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
   const [to, setTo] = useState(draft.to)
   const [cc, setCc] = useState(draft.cc)
   const [showCc, setShowCc] = useState(Boolean(draft.cc))
+  const [bcc, setBcc] = useState(draft.bcc ?? '')
+  const [showBcc, setShowBcc] = useState(Boolean(draft.bcc))
   const [subject, setSubject] = useState(draft.subject)
   const editor = useRef<RichEditorHandle>(null)
   const [files, setFiles] = useState<PickedFile[]>(draft.files ?? [])
@@ -374,13 +377,13 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
   useEffect(() => {
     if (first.current) { first.current = false; return }
     markChanged()
-  }, [to, cc, subject, files, receipt])
+  }, [to, cc, bcc, subject, files, receipt])
 
   const snapshot = (): Draft => ({
-    ...draft, to, cc, subject, body: editor.current?.text() ?? draft.body, html: editor.current?.html() ?? draft.html,
+    ...draft, to, cc, bcc, subject, body: editor.current?.text() ?? draft.body, html: editor.current?.html() ?? draft.html,
     files, readReceipt: receipt, key: key.current, replace: replace.current, signatureId: sigId, from: sender,
   })
-  const meaningful = () => Boolean(to.trim() || subject.trim() || (editor.current?.text() ?? '').replace(/-- [\s\S]*$/, '').trim() || files.length || inline.length)
+  const meaningful = () => Boolean(to.trim() || cc.trim() || bcc.trim() || subject.trim() || (editor.current?.text() ?? '').replace(/-- [\s\S]*$/, '').trim() || files.length || inline.length)
 
   async function saveDraft(): Promise<boolean> {
     if (!meaningful()) return true
@@ -389,7 +392,7 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
     const out = outboundHtml()
     try {
       await api.draftSave({
-        key: key.current, to, cc, subject, body: editor.current?.text() ?? '', html: out.html,
+        key: key.current, to, cc, bcc, subject, body: editor.current?.text() ?? '', html: out.html,
         inReplyTo: draft.inReplyTo, references: draft.references, attachments: files.map((f) => f.id), inline: out.inline, readReceipt: receipt,
         replaceFolder: replace.current?.folder ?? null, replaceUid: replace.current?.uid ?? null, from: sender,
       })
@@ -490,7 +493,7 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
 
   async function doSubmit(event: React.FormEvent<HTMLFormElement> | null, sendAt: Date | null = null, checked = false) {
     event?.preventDefault()
-    if (!to.trim()) {
+    if (!to.trim() && !cc.trim() && !bcc.trim()) {
       setError('Укажите получателя')
       return
     }
@@ -498,7 +501,7 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
     // Внешние получатели: предупредить (вложения, смешанный список, незнакомый домен).
     if (!checked && recipientPolicy) {
       const ownAddress = (/<([^>]+)>/.exec(from)?.[1] ?? from).trim()
-      const check = checkRecipients({ to, cc, ownAddress, internalDomains: recipientPolicy.internalDomains, mode: recipientPolicy.mode, hasAttachments: files.length > 0, knownDomains: await knownDomains(), trusted: loadTrusted() })
+      const check = checkRecipients({ to, cc, bcc, ownAddress, internalDomains: recipientPolicy.internalDomains, mode: recipientPolicy.mode, hasAttachments: files.length > 0, knownDomains: await knownDomains(), trusted: loadTrusted() })
       if (check) { setExtWarn({ check, sendAt }); return }
     }
     setBusy(true)
@@ -509,7 +512,7 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
       const body = editor.current?.text() ?? ''
       const delaySecs = onQueued && !sendAt ? loadSendPrefs().undoSecs : 0
       const ticket = await api.sendMessage({
-        to, cc, subject, body, html: html ? composeWrap(html) : html,
+        to, cc, bcc, subject, body, html: html ? composeWrap(html) : html,
         inReplyTo: draft.inReplyTo,
         references: draft.references,
         attachments: files.map((f) => f.id),
@@ -525,7 +528,7 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
       if (ticket.id !== null && onQueued) {
         // Снимок для «Отменить» и повторной отправки: редактируемый HTML и картинки рядом,
       // иначе после отмены картинка терялась (в HTML оставались ссылки cid: без частей).
-      onQueued(ticket.id, { ...draft, to, cc, subject, body, html: editor.current?.html() ?? draft.html, inline, files, readReceipt: receipt, key: newDraftKey(), replace: null, signatureId: sigId, from: sender }, delaySecs)
+      onQueued(ticket.id, { ...draft, to, cc, bcc, subject, body, html: editor.current?.html() ?? draft.html, inline, files, readReceipt: receipt, key: newDraftKey(), replace: null, signatureId: sigId, from: sender }, delaySecs)
       } else if (ticket.scheduledAt) {
         onSent(`Письмо будет отправлено ${formatWhen(ticket.scheduledAt)}. Оно ждёт в «Черновиках».`)
       } else {
@@ -588,6 +591,9 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
         {showCc
           ? <RecipientField label="Копия" value={cc} onChange={setCc} contacts={contacts} />
           : <button type="button" className="text-button add-cc" onClick={() => setShowCc(true)}>+ Копия</button>}
+        {showBcc
+          ? <RecipientField label="Скрытая" className="bcc-field" value={bcc} onChange={setBcc} contacts={contacts} />
+          : <button type="button" className="text-button add-cc" onClick={() => setShowBcc(true)}>+ Скрытая копия</button>}
         <label className="compose-field"><span>Тема</span><input value={subject} spellCheck lang="ru" onChange={(e) => setSubject(e.target.value)} placeholder="Тема письма" /></label>
         <RichEditor ref={editor} initialText={draft.body} initialHtml={initialHtml} autoFocus={draft.mode === 'reply' || draft.mode === 'replyAll'} onNotice={setError} onChange={markChanged} onPasteFiles={(e) => void pasteFiles(e)} />
         {files.length > 0 && (

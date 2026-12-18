@@ -94,24 +94,26 @@ export interface ExternalCheck {
  * любой внешний адрес; «off» — никогда.
  */
 export function checkRecipients(opts: {
-  to: string; cc: string; ownAddress: string; internalDomains: string[]; mode: 'smart' | 'always' | 'off'
+  to: string; cc: string; bcc?: string; ownAddress: string; internalDomains: string[]; mode: 'smart' | 'always' | 'off'
   hasAttachments: boolean; knownDomains: Set<string>
   /** Адреса, о письмах на которые не предупреждаем (доверенные получатели). */
   trusted?: string[]
 }): ExternalCheck | null {
   if (opts.mode === 'off') return null
   const own = opts.internalDomains.length ? opts.internalDomains : [domainOf(opts.ownAddress.toLowerCase())].filter(Boolean)
-  const all = [...addressList(opts.to), ...addressList(opts.cc)]
+  const all = [...addressList(opts.to), ...addressList(opts.cc), ...addressList(opts.bcc ?? '')]
   const trusted = new Set((opts.trusted ?? []).map((a) => a.trim().toLowerCase()))
   const ext = all.filter((a) => !trusted.has(a) && !own.some((d) => within(domainOf(a), d)))
   if (ext.length === 0) return null
+  const visible = [...addressList(opts.to), ...addressList(opts.cc)]
+  const visibleExt = visible.filter((a) => !trusted.has(a) && !own.some((d) => within(domainOf(a), d)))
   const external = [...new Set(ext)].map((address) => {
     const domain = domainOf(address)
     return { address, domain, isNew: ![...opts.knownDomains].some((k) => within(domain, k)) }
   })
   const reasons: string[] = []
   if (opts.hasAttachments) reasons.push('Письмо с вложениями уходит за пределы организации.')
-  if (ext.length < all.length) reasons.push('Среди получателей и сотрудники, и внешние адреса — внешние увидят весь список и переписку.')
+  if (visibleExt.length > 0 && visibleExt.length < visible.length) reasons.push('Среди получателей и сотрудники, и внешние адреса — внешние увидят весь список и переписку.')
   if (external.some((e) => e.isNew)) reasons.push('С некоторыми доменами вы ещё не переписывались — проверьте, нет ли опечатки в адресе.')
   if (opts.mode === 'smart' && reasons.length === 0) return null
   if (reasons.length === 0) reasons.push('Письмо уходит за пределы организации.')

@@ -3951,7 +3951,7 @@ try:
     r = inv('account_add', {'host': 'localhost', 'port': 10993, 'username': 'second@corp.test', 'password': 'Secret-456', 'remember': True,
                             'smtpHost': 'localhost', 'smtpPort': 465, 'davUrl': None})
     assert 'ok' in r, r
-    d.execute_script("""window.__send = null; window.__TAURI_INTERNALS__.invoke('send_message', {to: 'colleague@inst.test', cc: '', subject: 'E2E isolation [slow]',
+    d.execute_script("""window.__send = null; window.__TAURI_INTERNALS__.invoke('send_message', {to: 'colleague@inst.test', cc: '', bcc: '', subject: 'E2E isolation [slow]',
         body: 'from test', html: null, inReplyTo: null, references: null, attachments: [], readReceipt: null, delaySecs: 0, sendAt: null})
         .then((r) => { window.__send = {ok: r} }, (e) => { window.__send = {err: JSON.stringify(e)} })""")
     time.sleep(2.5)  # SMTP-сервер «думает» 6 секунд

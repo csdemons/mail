@@ -93,7 +93,7 @@ export default function MessageWindow({ scope, folder, uid }: { scope: MailScope
     if (contacts.length === 0) api.listContacts().then((r) => setContacts(r.contacts)).catch(() => undefined)
   }, [detail, me, contacts.length, replySignature, sigs])
   const composeTo = useCallback((to: string) => {
-    setDraft({ mode: 'new', to: `${to}, `, cc: '', subject: '', body: withSignature('', signature), inReplyTo: null, references: null, signatureId: sigs?.newId ?? null })
+    setDraft({ mode: 'new', to: `${to}, `, cc: '', bcc: '', subject: '', body: withSignature('', signature), inReplyTo: null, references: null, signatureId: sigs?.newId ?? null })
   }, [signature, sigs])
 
   async function toggle(flag: 'flagged' | 'important' | 'seen') {

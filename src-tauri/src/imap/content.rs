@@ -20,6 +20,8 @@ pub struct MessageDetail {
     #[serde(flatten)]
     pub summary: MessageSummary,
     pub cc: Vec<String>,
+    /// Скрытая копия (у черновика и собственной копии отправителя). Получателям не показывается.
+    pub bcc: Vec<String>,
     /// Message-ID и References — для заголовков ответа.
     pub message_id: Option<String>,
     pub references: Option<String>,
@@ -363,7 +365,7 @@ fn detail_from(summary: MessageSummary, body: &[u8], parsed: Option<&mail_parser
         None => (None, None, None),
     };
 
-    let (cc, body_text, body_html, remote_images, attachments) = match parsed {
+    let (cc, bcc, body_text, body_html, remote_images, attachments) = match parsed {
         Some(msg) => {
             let rendered = crate::html::html_part(msg).map(|h| crate::html::render(msg, h, None));
             let inline = rendered.as_ref().map(|r| r.inline.clone()).unwrap_or_default();
@@ -386,13 +388,14 @@ fn detail_from(summary: MessageSummary, body: &[u8], parsed: Option<&mail_parser
                 .collect();
             (
                 addresses(msg.cc()),
+                addresses(msg.bcc()),
                 msg.body_text(0).map(|b| b.into_owned()).unwrap_or_default(),
                 rendered.as_ref().map(|r| r.html.clone()),
                 rendered.as_ref().map_or(0, |r| r.remote.len()),
                 attachments,
             )
         }
-        None => (Vec::new(), String::from_utf8_lossy(body).into_owned(), None, 0, Vec::new()),
+        None => (Vec::new(), Vec::new(), String::from_utf8_lossy(body).into_owned(), None, 0, Vec::new()),
     };
 
     let mut summary = summary;
@@ -406,6 +409,7 @@ fn detail_from(summary: MessageSummary, body: &[u8], parsed: Option<&mail_parser
     MessageDetail {
         summary,
         cc,
+        bcc,
         message_id,
         references,
         reply_to,
@@ -472,4 +476,3 @@ pub async fn raw_of(conn: &mut Connection, folder: &str, uid: u32) -> Result<Vec
     let fetches: Vec<Fetch> = conn.imap()?.uid_fetch(uid.to_string(), "(UID BODY.PEEK[])").await?.try_collect().await?;
     fetches.iter().find(|f| f.uid == Some(uid)).and_then(|f| f.body()).map(<[u8]>::to_vec).ok_or(AppError::NotFound)
 }
-

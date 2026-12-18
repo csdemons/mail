@@ -164,7 +164,7 @@ export function createActions(deps: ActionsDeps) {
 
   /** Новое письмо: черновик для отдельного окна (там его можно перенести на другой монитор). */
   function newDraft(to: string, files?: PickedFile[]): Draft {
-    return { mode: 'new', to, cc: '', subject: '', body: withSignature('', signature), inReplyTo: null, references: null, files, signatureId: sigs?.newId ?? null }
+    return { mode: 'new', to, cc: '', bcc: '', subject: '', body: withSignature('', signature), inReplyTo: null, references: null, files, signatureId: sigs?.newId ?? null }
   }
 
   /** Папка → отправитель; `undefined` — новый черновик. */

@@ -474,12 +474,40 @@ impl EwsSession {
         first_error(&responses(&d)?).map_or(Ok(()), Err)
     }
 
+    /// EWS получает Bcc отдельным списком, а из MIME заголовок Bcc надо убрать,
+    /// иначе скрытые адресаты могут раскрыться в самом письме.
+    fn bcc_recipients(raw: &[u8]) -> (String, Vec<u8>) {
+        let clean = crate::smtp::strip_header(raw, "bcc");
+        let mut xml = String::new();
+        if let Some(msg) = mail_parser::MessageParser::default().parse_headers(raw) {
+            if let Some(list) = msg.bcc() {
+                for a in list.iter() {
+                    let Some(email) = a.address() else { continue };
+                    if email.is_empty() {
+                        continue;
+                    }
+                    xml.push_str("<t:Mailbox>");
+                    if let Some(name) = a.name().map(str::trim).filter(|n| !n.is_empty()) {
+                        xml.push_str(&format!("<t:Name>{}</t:Name>", xml_escape(name)));
+                    }
+                    xml.push_str(&format!("<t:EmailAddress>{}</t:EmailAddress></t:Mailbox>", xml_escape(email)));
+                }
+            }
+        }
+        if xml.is_empty() {
+            (String::new(), clean)
+        } else {
+            (format!("<t:BccRecipients>{xml}</t:BccRecipients>"), clean)
+        }
+    }
+
     /// Отправить письмо (MIME) через Exchange с копией в «Отправленные».
     /// От имени подключённого ящика (From — его адрес) Exchange сам проверяет право «Отправить как»
     /// или «Отправить от имени»; копия — в «Отправленные» того ящика, если она видна, иначе в свои.
     pub async fn send(&mut self, raw: &[u8]) -> Result<()> {
         let own = lock(mailbox_registry()).get(&self.key).map(|m| m.email.clone()).unwrap_or_default();
         let from = crate::imap::from_address(raw).filter(|f| !own.is_empty() && !f.eq_ignore_ascii_case(&own));
+        let (bcc_xml, mime) = Self::bcc_recipients(raw);
         if from.is_some() && self.folders.is_empty() {
             let _ = self.list_folders().await;
         }
@@ -491,8 +519,8 @@ impl EwsSession {
             })
             .map_or_else(|| distinguished("sentitems", None), |x| format!(r#"<t:FolderId Id="{}"/>"#, xml_escape(&x.id)));
         let op = format!(
-            r#"<m:CreateItem MessageDisposition="SendAndSaveCopy"><m:SavedItemFolderId>{saved}</m:SavedItemFolderId><m:Items><t:Message><t:MimeContent CharacterSet="UTF-8">{}</t:MimeContent></t:Message></m:Items></m:CreateItem>"#,
-            base64::engine::general_purpose::STANDARD.encode(raw)
+            r#"<m:CreateItem MessageDisposition="SendAndSaveCopy"><m:SavedItemFolderId>{saved}</m:SavedItemFolderId><m:Items><t:Message><t:MimeContent CharacterSet="UTF-8">{}</t:MimeContent>{bcc_xml}</t:Message></m:Items></m:CreateItem>"#,
+            base64::engine::general_purpose::STANDARD.encode(&mime)
         );
         // Запрос ушёл, а ответа нет — сервер мог уже отправить письмо.
         let text = match self.call(&op, crate::netio::SMALL_LIMIT).await {
@@ -655,5 +683,15 @@ mod tests {
     fn aqs() {
         let q = Query::parse("от:петров тема:\"план работ\" есть:вложение после:2026-10-01");
         assert_eq!(aqs_of(&q), "from:\"петров\" AND subject:\"план работ\" AND hasattachment:true AND received>=2026-10-01");
+    }
+
+    #[test]
+    fn bcc_is_sent_separately_and_removed_from_mime() {
+        let raw = b"From: me@inst.test\r\nTo: to@inst.test\r\nBcc: Hidden <hidden@inst.test>\r\nSubject: test\r\n\r\nbody";
+        let (xml, mime) = EwsSession::bcc_recipients(raw);
+        assert!(xml.contains("<t:BccRecipients>"), "{xml}");
+        assert!(xml.contains("<t:EmailAddress>hidden@inst.test</t:EmailAddress>"), "{xml}");
+        assert!(xml.contains("<t:Name>Hidden</t:Name>"), "{xml}");
+        assert!(!String::from_utf8_lossy(&mime).to_ascii_lowercase().contains("\r\nbcc:"), "Bcc не должен остаться в MIME");
     }
 }

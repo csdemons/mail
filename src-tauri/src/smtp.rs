@@ -23,6 +23,8 @@ pub struct Outgoing {
     pub from_address: String,
     pub to: Vec<String>,
     pub cc: Vec<String>,
+    /// Скрытая копия: попадает в конверт SMTP, но заголовок Bcc не уходит получателям.
+    pub bcc: Vec<String>,
     pub subject: String,
     pub body: String,
     /// HTML-версия (оформленное письмо). Текст `body` уходит рядом как
@@ -177,7 +179,7 @@ pub fn html_document(fragment: &str) -> String {
 }
 
 pub fn build(msg: Outgoing) -> Result<Message> {
-    if msg.to.is_empty() {
+    if msg.to.is_empty() && msg.cc.is_empty() && msg.bcc.is_empty() {
         return Err(AppError::Other("Укажите хотя бы одного получателя".into()));
     }
     let from = Mailbox::new(
@@ -198,6 +200,12 @@ pub fn build(msg: Outgoing) -> Result<Message> {
     for cc in &msg.cc {
         builder = builder.cc(parse_mailbox(cc)?);
     }
+    for bcc in &msg.bcc {
+        builder = builder.bcc(parse_mailbox(bcc)?);
+    }
+    // Исходник хранит Bcc для черновиков и очереди; на провод его убирает
+    // send_raw, а EWS передаёт скрытых адресатов отдельным BccRecipients.
+    builder = builder.keep_bcc();
     if let Some(id) = msg.in_reply_to.as_deref().and_then(clean_header_value) {
         builder = builder.in_reply_to(id);
     }
@@ -299,19 +307,29 @@ pub async fn send(host: &str, port: u16, user: &str, pass: &str, message: &Messa
         .map_err(|e| smtp_error(host, port, e))
 }
 
-/// Отправка готового исходника (отложенное письмо, уведомление о прочтении):
-/// получатели — из заголовков To и Cc, отправитель — From.
-pub async fn send_raw(host: &str, port: u16, user: &str, pass: &str, raw: &[u8]) -> Result<()> {
-    let msg = mail_parser::MessageParser::default().parse_headers(raw).ok_or_else(|| AppError::Other("Не удалось разобрать письмо".into()))?;
+/// Получатели конверта SMTP: To, Cc и Bcc; отправитель — From.
+fn raw_envelope_parts(raw: &[u8]) -> Result<(Option<lettre::Address>, Vec<lettre::Address>)> {
+    let msg = mail_parser::MessageParser::default()
+        .parse_headers(raw)
+        .ok_or_else(|| AppError::Other("Не удалось разобрать письмо".into()))?;
     let addr = |a: &mail_parser::Addr<'_>| a.address().and_then(|s| s.parse::<lettre::Address>().ok());
     let from = msg.from().and_then(|f| f.first()).and_then(addr);
     let mut to: Vec<lettre::Address> = Vec::new();
-    for list in [msg.to(), msg.cc()].into_iter().flatten() {
+    for list in [msg.to(), msg.cc(), msg.bcc()].into_iter().flatten() {
         to.extend(list.iter().filter_map(addr));
     }
     if to.is_empty() {
         return Err(AppError::Other("В письме нет получателей".into()));
     }
+    Ok((from, to))
+}
+
+/// Отправка готового исходника (отложенное письмо, уведомление о прочтении):
+/// получатели — из заголовков To, Cc и Bcc, отправитель — From. Заголовок Bcc
+/// в передаваемое письмо не попадает.
+pub async fn send_raw(host: &str, port: u16, user: &str, pass: &str, raw: &[u8]) -> Result<()> {
+    let (from, to) = raw_envelope_parts(raw)?;
+    let wire = strip_header(raw, "bcc");
     let envelope = lettre::address::Envelope::new(from, to).map_err(|e| AppError::Other(format!("Конверт письма: {e}")))?;
     let transport = transport(host, port, user, pass)?;
     // Сначала проверка связи и входа: если сервер недоступен, письмо точно не ушло
@@ -323,7 +341,7 @@ pub async fn send_raw(host: &str, port: u16, user: &str, pass: &str, raw: &[u8])
         Err(e) if e.is_permanent() || e.is_transient() => return Err(smtp_error(host, port, e)),
         Err(e) => return Err(AppError::Unreachable(format!("SMTP {host}:{port}"), e.to_string())),
     }
-    transport.send_raw(&envelope, raw).await.map(|_| ()).map_err(|e| {
+    transport.send_raw(&envelope, &wire).await.map(|_| ()).map_err(|e| {
         if definitely_not_sent(&e) {
             smtp_error(host, port, e)
         } else {
@@ -456,6 +474,7 @@ mod tests {
             from_address: "me@inst.test".into(),
             to: vec![to.into()],
             cc: vec![],
+            bcc: vec![],
             subject: "Тема".into(),
             body: "Текст".into(),
             html: None,
@@ -502,6 +521,7 @@ mod tests {
             from_address: "me@inst.test".into(),
             to: vec!["you@inst.test".into()],
             cc: vec![],
+            bcc: vec![],
             subject: "С картинкой".into(),
             body: "Смотрите схему".into(),
             html: Some(r#"<p>Смотрите схему <img src="cid:img1" alt="схема"><img src="https://track/x.png"></p>"#.into()),
@@ -549,6 +569,7 @@ mod tests {
             from_address: "yushkov_do@inst.test".into(),
             to: vec!["Коллега <colleague@inst.test>".into()],
             cc: vec![],
+            bcc: vec![],
             subject: "Re: Отчёт".into(),
             body: "Спасибо!\nДмитрий".into(),
             html: Some("<p><b>Спасибо!</b></p><p style=\"color: red\" onclick=\"x()\">Дмитрий</p><script>alert(1)</script><img src=\"https://track/x.png\">".into()),
@@ -581,6 +602,7 @@ mod tests {
             from_address: "a@b.ru".into(),
             to: vec!["не адрес".into()],
             cc: vec![],
+            bcc: vec![],
             subject: String::new(),
             body: String::new(),
             html: None,
@@ -591,5 +613,31 @@ mod tests {
             extra_headers: vec![],
         })
         .is_err());
+    }
+
+    #[test]
+    fn bcc_reaches_envelope_but_not_wire_headers() {
+        let message = build(Outgoing {
+            from_name: None,
+            from_address: "me@inst.test".into(),
+            to: vec!["to@inst.test".into()],
+            cc: vec!["cc@inst.test".into()],
+            bcc: vec!["hidden@inst.test".into()],
+            subject: "Bcc".into(),
+            body: "Текст".into(),
+            html: None,
+            in_reply_to: None,
+            references: None,
+            attachments: vec![],
+            read_receipt: false,
+            extra_headers: vec![],
+        })
+        .expect("message");
+        let raw = message.formatted();
+        assert!(String::from_utf8_lossy(&raw).to_ascii_lowercase().contains("\r\nbcc:"));
+        let (_, recipients) = raw_envelope_parts(&raw).expect("envelope");
+        assert!(recipients.iter().any(|a| a.to_string() == "hidden@inst.test"));
+        let wire = strip_header(&raw, "bcc");
+        assert!(!String::from_utf8_lossy(&wire).to_ascii_lowercase().contains("\r\nbcc:"));
     }
 }

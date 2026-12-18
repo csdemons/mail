@@ -84,7 +84,7 @@ export function createReading(deps: ReadingDeps) {
       try { files = await api.forwardAttachments(d.folder, d.uid) } catch (e) { setNotice(`Вложения черновика не приложены: ${errorText(e)}`) }
     }
     startDraft({
-      mode: 'new', to: d.to.join(', '), cc: d.cc.join(', '), subject: d.subject, body: d.bodyText, html: d.bodyHtml ?? undefined,
+      mode: 'new', to: d.to.join(', '), cc: d.cc.join(', '), bcc: (d.bcc ?? []).join(', '), subject: d.subject, body: d.bodyText, html: d.bodyHtml ?? undefined,
       inReplyTo: ids[ids.length - 1] ?? null, references: d.references, files, readReceipt: false,
       replace: { folder: d.folder, uid: d.uid }, signatureId: null,
       from: d.fromAddress && d.fromAddress.toLowerCase() !== myAddress.toLowerCase() ? d.fromAddress.toLowerCase() : null })
@@ -137,7 +137,7 @@ export function createReading(deps: ReadingDeps) {
   function sendLinks(links: { name: string; url: string }[]) {
     const lines = links.map((l) => `${l.name}: ${l.url}`).join('\n')
     startDraft({
-      mode: 'new', to: '', cc: '', inReplyTo: null, references: null,
+      mode: 'new', to: '', cc: '', bcc: '', inReplyTo: null, references: null,
       subject: links.length === 1 ? links[0].name : `Файлы (${links.length})`,
       body: `\n\n${links.length === 1 ? 'Ссылка на файл' : 'Ссылки на файлы'}:\n${lines}` + withSignature('', signature) })
   }
