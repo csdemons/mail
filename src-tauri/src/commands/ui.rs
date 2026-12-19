@@ -79,7 +79,7 @@ pub struct NewMail {
 /// Новые непрочитанные письма папки после `after_uid` (для уведомлений).
 #[tauri::command]
 pub async fn poll_new_mail(state: State<'_, AppState>, folder: String, after_uid: u32, limit: u32) -> Result<NewMail> {
-    let (items, last_uid) = with_conn!(state, c => imap::new_unseen(c, &folder, after_uid, limit))?;
+    let (items, last_uid) = with_poll_conn!(state, c => imap::new_unseen(c, &folder, after_uid, limit))?;
     Ok(NewMail { items, last_uid })
 }
 

@@ -124,6 +124,9 @@ pub struct AccountCtx {
     profile: Mutex<Settings>,
     /// Открытое IMAP-соединение; переиспользуется между командами.
     conn: Mutex<Option<Connection>>,
+    /// Отдельное соединение для опроса новых писем: обход папок и другие
+    /// операции на основном соединении не должны задерживать уведомления.
+    poll_conn: Mutex<Option<Connection>>,
     /// Два окна не должны запускать два конкурирующих обхода IMAP.
     folder_refresh: Mutex<()>,
     /// Файлы для вложения: id → управляемый ресурс. Пути не передаются во frontend
@@ -172,6 +175,7 @@ impl AccountCtx {
             creds,
             profile: Mutex::new(profile),
             conn: Mutex::new(None),
+            poll_conn: Mutex::new(None),
             folder_refresh: Mutex::new(()),
             picked: Mutex::default(),
             calendars: Mutex::new(None),
@@ -237,6 +241,9 @@ impl AccountCtx {
             session.logout().await;
         }
         if let Some(conn) = self.conn.lock().await.take() {
+            conn.logout().await;
+        }
+        if let Some(conn) = self.poll_conn.lock().await.take() {
             conn.logout().await;
         }
     }
@@ -354,17 +361,17 @@ macro_rules! with_conn {
 /// То же на соединении заданного контекста учётной записи.
 macro_rules! with_ctx {
     ($ctx:expr, $c:ident => $body:expr) => {
-        with_ctx!(@run $ctx, $c, $body, false, false)
+        with_ctx!(@run $ctx, conn, true, $c, $body, false, false)
     };
     (once $ctx:expr, $c:ident => $body:expr) => {
-        with_ctx!(@run $ctx, $c, $body, true, false)
+        with_ctx!(@run $ctx, conn, true, $c, $body, true, false)
     };
     // Для операций очереди потеря соединения тоже может означать потерю ответа.
     (single $ctx:expr, $c:ident => $body:expr) => {
-        with_ctx!(@run $ctx, $c, $body, true, true)
+        with_ctx!(@run $ctx, conn, true, $c, $body, true, true)
     };
-    (@run $ctx:expr, $c:ident, $body:expr, $no_timeout_retry:expr, $single:expr) => {{
-        let mut guard = $ctx.conn.lock().await;
+    (@run $ctx:expr, $field:ident, $mark_offline:expr, $c:ident, $body:expr, $no_timeout_retry:expr, $single:expr) => {{
+        let mut guard = $ctx.$field.lock().await;
         let mut attempt = 0;
         loop {
             if guard.is_none() {
@@ -375,7 +382,7 @@ macro_rules! with_ctx {
                 match imap::connect(&$ctx.creds).await {
                     Ok(c) => *guard = Some(c),
                     Err(e) => {
-                        if e.is_offline() {
+                        if $mark_offline && e.is_offline() {
                             $ctx.went_offline(&e);
                         }
                         break Err(e);
@@ -406,6 +413,16 @@ macro_rules! with_ctx {
                 other => break other,
             }
         }
+    }};
+}
+
+/// Опрос новых писем идёт по отдельному соединению: медленный обход папок,
+/// правила и другие операции основного соединения не должны его задерживать.
+/// Его обрыв не переводит весь ящик в офлайн — следующий опрос переподключится.
+macro_rules! with_poll_conn {
+    ($state:expr, $c:ident => $body:expr) => {{
+        let __ctx = $state.ctx().await?;
+        with_ctx!(@run __ctx, poll_conn, false, $c, $body, true, false)
     }};
 }
 
