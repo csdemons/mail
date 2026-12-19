@@ -1017,7 +1017,7 @@ pub struct OtherNewMail {
 }
 
 /// Новые непрочитанные письма других учётных записей (для уведомлений).
-/// Первая проверка только запоминает последний UID.
+/// Первая проверка только запоминает UIDVALIDITY и последний UID.
 #[tauri::command]
 pub async fn accounts_poll(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<OtherNewMail>> {
     let ctx = state.ctx().await?;
@@ -1025,11 +1025,13 @@ pub async fn accounts_poll(app: AppHandle, state: State<'_, AppState>) -> Result
     for s in other_accounts(&app, &state).await {
         let key = settings::account_key(&s);
         let known = state.others_last.lock().await.get(&key).copied();
-        let after = known.unwrap_or(0);
-        let limit = if known.is_some() { 5 } else { 0 };
-        match on_other(&state, &s, move |c| Box::pin(imap::new_unseen(c, "INBOX", after, limit))).await {
-            Ok((items, last)) => {
-                state.others_last.lock().await.insert(key.clone(), last.max(after));
+        let (after, limit, expected_uidvalidity) = match known {
+            Some((uid_validity, uid)) => (uid, 5, uid_validity),
+            None => (0, 0, None),
+        };
+        match on_other(&state, &s, move |c| Box::pin(imap::new_unseen(c, "INBOX", after, limit, expected_uidvalidity))).await {
+            Ok((items, last, uid_validity)) => {
+                state.others_last.lock().await.insert(key.clone(), (uid_validity, last));
                 if !items.is_empty() {
                     out.push(OtherNewMail { key, label: account_label(&s), items });
                 }

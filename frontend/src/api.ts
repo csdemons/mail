@@ -310,8 +310,8 @@ export const api = {
   openMessageWindow: (scope: MailScope, folder: string, uid: number, title: string) => invoke<void>('open_message_window', { scope, folder, uid, title }),
   openComposeWindow: (draft: string) => invoke<void>('open_compose_window', { draft }),
   e2eInlineCompose: () => invoke<boolean>('e2e_inline_compose'),
-  pollNewMail: (folder: string, afterUid: number, limit: number) =>
-    invoke<{ items: MessageSummary[]; lastUid: number }>('poll_new_mail', { folder, afterUid, limit }),
+  pollNewMail: (folder: string, afterUid: number, limit: number, uidValidity: number | null) =>
+    invoke<{ items: MessageSummary[]; lastUid: number; uidValidity: number | null }>('poll_new_mail', { folder, afterUid, limit, uidValidity }),
   notify: (title: string, body: string) => invoke<void>('notify', { title, body }),
   notifyPollSecs: () => invoke<number>('notify_poll_secs'),
   ncEditors: () => invoke<{ editors: { id: string; name: string }[]; creators: { id: string; editor: string; name: string; extension: string }[] }>('nc_editors'),

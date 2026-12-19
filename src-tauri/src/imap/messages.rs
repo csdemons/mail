@@ -154,16 +154,35 @@ pub(crate) fn summary_from(folder: &str, fetch: &Fetch, msg: Option<&mail_parser
     summary
 }
 
+/// После смены UIDVALIDITY старые UID больше ничего не значат: курсор начинаем с нуля.
+/// Без ожидаемой версии (первый опрос) просто запоминаем текущую.
+fn effective_after(after_uid: u32, expected_uidvalidity: Option<u32>, current_uidvalidity: Option<u32>) -> u32 {
+    match expected_uidvalidity {
+        Some(expected) if Some(expected) != current_uidvalidity => 0,
+        _ => after_uid,
+    }
+}
+
 /// Новые непрочитанные письма папки с UID больше `after_uid` (новые сверху, не больше
-/// `limit`) и последний UID папки — для уведомлений. Флаг \\Seen не меняется.
-pub async fn new_unseen(conn: &mut Connection, folder: &str, after_uid: u32, limit: u32) -> Result<(Vec<MessageSummary>, u32)> {
+/// `limit`), последний UID папки и её UIDVALIDITY — для уведомлений. Если `expected_uidvalidity`
+/// не совпала с текущей, UID-курсор сбрасывается и поиск начинается с нуля. Флаг \\Seen не меняется.
+pub async fn new_unseen(
+    conn: &mut Connection,
+    folder: &str,
+    after_uid: u32,
+    limit: u32,
+    expected_uidvalidity: Option<u32>,
+) -> Result<(Vec<MessageSummary>, u32, Option<u32>)> {
     if let Some(e) = conn.ews() {
-        return e.new_unseen(folder, after_uid, limit).await;
+        let (items, last_uid) = e.new_unseen(folder, after_uid, limit).await?;
+        return Ok((items, last_uid, None));
     }
     let mailbox = conn.select(folder).await?;
+    let uid_validity = mailbox.uid_validity;
+    let after_uid = effective_after(after_uid, expected_uidvalidity, uid_validity);
     let last_uid = mailbox.uid_next.map(|n| n.saturating_sub(1)).unwrap_or(0);
     if limit == 0 || mailbox.exists == 0 {
-        return Ok((Vec::new(), last_uid));
+        return Ok((Vec::new(), last_uid, uid_validity));
     }
     let mut uids: Vec<u32> = conn
         .imap()?
@@ -176,7 +195,7 @@ pub async fn new_unseen(conn: &mut Connection, folder: &str, after_uid: u32, lim
     uids.truncate(limit.min(10) as usize);
     let last_uid = last_uid.max(uids.first().copied().unwrap_or(0));
     if uids.is_empty() {
-        return Ok((Vec::new(), last_uid));
+        return Ok((Vec::new(), last_uid, uid_validity));
     }
     let fetches: Vec<Fetch> = conn
         .imap()?
@@ -192,7 +211,7 @@ pub async fn new_unseen(conn: &mut Connection, folder: &str, after_uid: u32, lim
         .filter(|m| m.unread)
         .collect();
     items.sort_by_key(|m| std::cmp::Reverse(m.uid));
-    Ok((items, last_uid))
+    Ok((items, last_uid, uid_validity))
 }
 
 /// Страница писем, новые сверху. Курсор — UID: `before_uid` = UID последнего
@@ -505,3 +524,15 @@ pub async fn uids_from(conn: &mut Connection, folder: &str, from: u32) -> Result
     Ok(uids)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::effective_after;
+
+    #[test]
+    fn uidvalidity_change_resets_cursor() {
+        assert_eq!(effective_after(500, Some(1), Some(1)), 500);
+        assert_eq!(effective_after(500, Some(1), Some(2)), 0);
+        assert_eq!(effective_after(500, None, Some(2)), 500);
+        assert_eq!(effective_after(500, Some(1), None), 0);
+    }
+}
