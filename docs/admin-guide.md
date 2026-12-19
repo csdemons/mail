@@ -173,8 +173,9 @@ sudo install -o root -g root -m 644 policy.json /etc/rrcki-mail/policy.json
 
 ## Проверка релиза
 
-К каждому релизу приложены `SHA256SUMS.txt` и подпись `SHA256SUMS.txt.sig` (Ed25519), а также
-SBOM (CycloneDX). Команды проверки — в [SECURITY.md](../SECURITY.md#проверка-релиза-вручную).
+К каждому релизу приложены `SHA256SUMS.txt`, подпись `SHA256SUMS.txt.sig` (Ed25519),
+Sigstore keyless-подпись `SHA256SUMS.txt.sigstore.json`, а также SBOM (CycloneDX). Команды
+проверки — в [SECURITY.md](../SECURITY.md#проверка-релиза-вручную).
 
 ## Публичные ссылки Nextcloud
 

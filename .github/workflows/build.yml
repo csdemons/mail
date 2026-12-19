@@ -378,6 +378,7 @@ jobs:
     environment: release
     permissions:
       contents: write
+      id-token: write # OIDC-токен GitHub Actions для Sigstore keyless-подписи
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Version and existing release
@@ -444,6 +445,18 @@ jobs:
           else
             sed -i 's/^- MACOS_LINE .*/- **macOS:** пакет будет добавлен к этому релизу позже (GitHub не выделил машину для сборки)./' notes.md
           fi
+          cat >> notes.md <<'TXT'
+
+          ### Проверка Sigstore-подписи
+          К релизу приложен `SHA256SUMS.txt.sigstore.json` — keyless-подпись Sigstore (OIDC GitHub Actions, журнал Rekor). Проверить её можно установленным cosign:
+          ```sh
+          cosign verify-blob SHA256SUMS.txt --bundle SHA256SUMS.txt.sigstore.json \
+            --certificate-identity "https://github.com/csdemons/mail/.github/workflows/build.yml@refs/heads/main" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+          sha256sum -c SHA256SUMS.txt --ignore-missing
+          ```
+          Подпись подтверждает, что файл создан workflow сборки в GitHub, но не заменяет подпись кода Windows/macOS.
+          TXT
       - name: latest.json (встроенное обновление)
         if: steps.ver.outputs.exists == 'false'
         env: { OPTIONAL_VARIANTS: '${{ needs.bundle-macos.result != ''success'' && ''mac'' || '''' }}' }
@@ -477,6 +490,20 @@ jobs:
             openssl pkeyutl -verify -pubin -inkey <(openssl pkey -in "$key" -pubout) -rawin -in "dist/$f" -sigfile <(base64 -d "dist/$f.sig")
           done
           rm -f "$key"
+      - name: Установить cosign
+        if: steps.ver.outputs.exists == 'false' || steps.ver.outputs.add_mac == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v3.1.7'
+      - name: Sigstore keyless-подпись SHA256SUMS.txt
+        if: steps.ver.outputs.exists == 'false'
+        run: |
+          cosign sign-blob --yes --oidc-provider github-actions \
+            --bundle dist/SHA256SUMS.txt.sigstore.json dist/SHA256SUMS.txt
+          cosign verify-blob dist/SHA256SUMS.txt \
+            --bundle dist/SHA256SUMS.txt.sigstore.json \
+            --certificate-identity "https://github.com/${{ github.workflow_ref }}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         if: steps.ver.outputs.exists == 'false'
         with:
@@ -539,9 +566,15 @@ jobs:
             openssl pkeyutl -verify -pubin -inkey <(openssl pkey -in "$key" -pubout) -rawin -in "rel/$f" -sigfile <(base64 -d "rel/$f.sig")
           done
           rm -f "$key"
+          cosign sign-blob --yes --oidc-provider github-actions \
+            --bundle rel/SHA256SUMS.txt.sigstore.json rel/SHA256SUMS.txt
+          cosign verify-blob rel/SHA256SUMS.txt \
+            --bundle rel/SHA256SUMS.txt.sigstore.json \
+            --certificate-identity "https://github.com/${{ github.workflow_ref }}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
           # Сначала пакеты, потом манифест: клиент не увидит обновление раньше, чем файл доступен.
           gh release upload "v$v" -R "$R" --clobber dist/*_universal.dmg dist/*_universal.app.tar.gz
-          gh release upload "v$v" -R "$R" --clobber rel/SHA256SUMS.txt rel/SHA256SUMS.txt.sig rel/latest.json rel/latest.json.sig
+          gh release upload "v$v" -R "$R" --clobber rel/SHA256SUMS.txt rel/SHA256SUMS.txt.sig rel/SHA256SUMS.txt.sigstore.json rel/latest.json rel/latest.json.sig
           gh release view "v$v" -R "$R" --json body -q .body > body.md
           awk '/^- \*\*macOS:\*\* пакет будет добавлен/ { print "- **macOS 10.15+ (Apple Silicon и Intel):** `atom-workspace_*_universal.dmg` → открыть и перетащить «Atom Workspace» в «Программы». Программа без сертификата Apple: при первом запуске — «Системные настройки → Конфиденциальность и безопасность → Всё равно открыть». Дальше обновляется сама."; next } { print }' body.md > body2.md
           gh release edit "v$v" -R "$R" --notes-file body2.md

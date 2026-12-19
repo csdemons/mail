@@ -136,7 +136,8 @@ cd src-tauri; cargo run --example smoke
 2. Раздел в `CHANGELOG.md` (он же — «Что нового» в программе), при необходимости — `SECURITY.md`.
 3. Юнит-тесты, clippy (Linux и Windows), E2E.
 4. Push в `main`: CI собирает пакеты для всех систем и после подтверждения в среде `release`
-   публикует релиз `vX.Y.Z` с подписанными `latest.json` и `SHA256SUMS.txt`.
+   публикует релиз `vX.Y.Z` с подписанными `latest.json` и `SHA256SUMS.txt`, а также
+   Sigstore keyless-подписью `SHA256SUMS.txt.sigstore.json`.
 
 Если GitHub не выделил машину macOS, релиз выходит без пакета для неё; перезапуск задания
 «Bundle (macos)» потом добавит пакет к выпущенному релизу (и `mac` в `latest.json`).

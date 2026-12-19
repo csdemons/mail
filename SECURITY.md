@@ -338,6 +338,10 @@
 - `latest.json` подписывается в CI ключом Ed25519 (секрет `UPDATE_SIGNING_KEY`),
   подпись — `latest.json.sig`, открытый ключ встроен в `updater.rs`
   (`UPDATE_PUBLIC_KEYS`, можно несколько — для смены ключа).
+- `SHA256SUMS.txt` дополнительно подписывается в CI через Sigstore keyless (OIDC GitHub
+  Actions, без долгоживущего ключа); подпись — `SHA256SUMS.txt.sigstore.json`. Это
+  подтверждает происхождение файла из workflow сборки, но не заменяет Authenticode или
+  Apple Developer ID и не убирает предупреждения ОС.
 - Без верной подписи обновление не предлагается; без корректной SHA-256 файл
   не скачивается; версия не выше текущей не предлагается (нет отката).
 - Только https; источник меняет только администратор (`update.json` в
@@ -346,7 +350,8 @@
 - Для GPO рекомендуется отключить самообновление (`"disabled": true`) и раздавать
   проверенные пакеты из внутреннего хранилища.
 - Подпись кода Windows (Authenticode) и deb/rpm не выполняется — нужен сертификат
-  организации; пакеты проверяются по `SHA256SUMS.txt` + `SHA256SUMS.txt.sig`.
+  организации; пакеты проверяются по `SHA256SUMS.txt`, `SHA256SUMS.txt.sig` и
+  `SHA256SUMS.txt.sigstore.json`.
 
 ### Проверка релиза вручную
 ```sh
@@ -354,6 +359,15 @@ base64 -d SHA256SUMS.txt.sig > /tmp/sums.sig
 echo "MCowBQYDK2VwAyEAUhcIkgOlNtHqJjtYlNf4Ij6HHuRbEgFNh+zptMcVBaY=" | base64 -d > /tmp/pub.der
 openssl pkey -pubin -inform DER -in /tmp/pub.der -out /tmp/pub.pem
 openssl pkeyutl -verify -pubin -inkey /tmp/pub.pem -rawin -in SHA256SUMS.txt -sigfile /tmp/sums.sig
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+
+Подпись Sigstore (keyless, cosign v3):
+```sh
+cosign verify-blob SHA256SUMS.txt \
+  --bundle SHA256SUMS.txt.sigstore.json \
+  --certificate-identity "https://github.com/csdemons/mail/.github/workflows/build.yml@refs/heads/main" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
 sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
@@ -403,7 +417,8 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
 - Задача публикации релиза работает в среде GitHub `release`: в настройках репозитория
   включите для неё обязательное подтверждение и держите `UPDATE_SIGNING_KEY` только там.
 - GitHub Actions закреплены по SHA коммита; токен по умолчанию — только чтение,
-  `contents: write` — лишь у задачи релиза.
+  `contents: write` и `id-token: write` — лишь у задачи релиза (второе — для Sigstore
+  keyless-подписи).
 - В CI: `npm audit --omit=dev --audit-level=high`, `cargo audit` (RustSec) для обеих
   сборок, clippy `-D warnings`, юнит-тесты.
 - К релизу прикладываются SBOM (CycloneDX: Rust, Rust для Astra 1.7, frontend),
