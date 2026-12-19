@@ -359,8 +359,7 @@ export default function App({ scope, account, initialNotice, onLogout, onLock, o
 
   // Открытие писем, вложения и отписка — в appReading.ts; зависимости передаются явно.
   const { openFound, openMailById, continueDraft, openMessage, doUnsubscribe, sendLinks, saveToNextcloud, saveAttachment } = createReading({
-    scope,
-    setNotice, startDraft, patchMessage, adjustUnseen, messageKey, nextFocus, openHistory, clearSearch,
+    scope, setNotice, startDraft, patchMessage, adjustUnseen, messageKey, nextFocus, openHistory, clearSearch,
     lastOpened, detailRequest, detail, myAddress, signature,
     setModule: switchModule, setUnified, setFolderId, setSelectedKey, setReaderOpen, setDetail, setDetailError, setDetailLoading,
     setFilesFocus, setContactFocus, setEventFocus, setDeckFocus, setTalkFocus,
@@ -664,8 +663,7 @@ export default function App({ scope, account, initialNotice, onLogout, onLock, o
         {readerOpen && <Splitter id="mail-list" min={260} max={900} label="Ширина списка писем" />}
 
         {readerOpen && <ReaderPane
-          scope={scope}
-          setReaderOpen={setReaderOpen}
+          scope={scope} setReaderOpen={setReaderOpen}
           selected={selected}
           currentFolder={currentFolder}
           detail={detail}
