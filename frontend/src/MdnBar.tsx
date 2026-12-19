@@ -4,10 +4,12 @@ import { MailCheck } from 'lucide-react'
 import { api, errorText } from './api'
 import { loadSendPrefs } from './sending'
 import type { MessageDetail } from './types'
+import type { MailScope } from './mailDelete'
 
 /** Отправитель попросил уведомление о прочтении: спросить, как Outlook/Thunderbird.
  *  Ответ (или отказ) запоминается на сервере меткой $MDNSent — больше не спрашиваем. */
-export default function MdnBar({ detail, me, onDone, onNotice }: {
+export default function MdnBar({ scope, detail, me, onDone, onNotice }: {
+  scope: MailScope
   detail: MessageDetail
   me: string
   onDone: () => void
@@ -20,17 +22,17 @@ export default function MdnBar({ detail, me, onDone, onNotice }: {
 
   useEffect(() => {
     if (asked && never) {
-      void api.mdnRespond(detail.folder, detail.uid, false).then(onDone).catch(() => undefined)
+      void api.mdnRespond(scope, detail.folder, detail.uid, false).then(onDone).catch(() => undefined)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail.folder, detail.uid, asked, never])
+  }, [scope, detail.folder, detail.uid, asked, never])
 
   if (!asked || never) return null
 
   async function respond(send: boolean) {
     setBusy(true)
     try {
-      await api.mdnRespond(detail.folder, detail.uid, send)
+      await api.mdnRespond(scope, detail.folder, detail.uid, send)
       onDone()
       if (send) onNotice('Уведомление о прочтении отправлено.')
     } catch (e) {

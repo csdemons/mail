@@ -94,9 +94,15 @@ const OPENABLE: &[&str] = &[
     "eml", "msg", "ics", "vcf", "mp3", "mp4", "wav", "avi", "mkv", "mov",
 ];
 
-/// Документы с макросами: открываются только после явного подтверждения (в Linux и Astra
-/// нет пометки «файл из интернета», которая в Windows включает защищённый просмотр Office).
-const MACRO: &[&str] = &["docm", "xlsm", "pptm"];
+/// Форматы, в которых возможны макросы: старые двоичные документы, шаблоны и показы Office,
+/// а также современные форматы с макросами. Открываются только после явного подтверждения
+/// (в Linux и Astra нет пометки «файл из интернета», которая в Windows включает защищённый
+/// просмотр Office). Часть из них не входит в OPENABLE — для них доступно только «Сохранить».
+const MACRO: &[&str] = &[
+    "doc", "dot", "xls", "xlt", "ppt", "pot", "pps",
+    "docm", "dotm", "xlsm", "xltm", "pptm", "potm", "ppsm",
+    "xla", "xlam", "ppam",
+];
 
 pub fn has_macros(name: &str) -> bool {
     let n = name.trim().trim_end_matches(['.', ' ']).to_ascii_lowercase();
@@ -178,10 +184,13 @@ mod tests {
 
     #[test]
     fn macro_documents_are_marked() {
-        for m in ["Расчёт.xlsm", "шаблон.DOCM", "доклад.pptm "] {
+        for m in ["Расчёт.xlsm", "шаблон.DOCM", "доклад.pptm ", "письмо.doc", "шаблон.DOT", "старый.xls", "old.XLT", "слайды.ppt", "показ.pps"] {
             assert!(openable(m) && has_macros(m), "{m}");
         }
-        for plain in ["Расчёт.xlsx", "письмо.docx", "xlsm", "a.xlsm.pdf"] {
+        for m in ["шаблон.pot", "шаблон.dotm", "шаблон.xltm", "шаблон.potm", "слайды.ppsm", "надстройка.xla", "надстройка.xlam", "надстройка.ppam"] {
+            assert!(has_macros(m), "{m}");
+        }
+        for plain in ["Расчёт.xlsx", "письмо.docx", "шаблон.dotx", "шаблон.xltx", "слайды.ppsx", "xlsm", "a.xlsm.pdf"] {
             assert!(!has_macros(plain), "{plain}");
         }
     }

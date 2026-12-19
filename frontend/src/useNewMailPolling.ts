@@ -6,8 +6,8 @@ import { senderLabel } from './mailLabels'
 import { appInFront, notify, type NotifyPrefs } from './notifications'
 import type { Folder, MessageSummary } from './types'
 
-/** Новая почта: «Входящие» (свои и, по настройке, подключённых ящиков) проверяются по UID —
- *  надёжно; остальные папки (куда раскладывают фильтры) — по росту числа непрочитанных.
+/** Новая почта: «Входящие» (свои и, по настройке, подключённых ящиков) проверяются по паре
+ *  UIDVALIDITY + UID; остальные папки (куда раскладывают фильтры) — по росту числа непрочитанных.
  *  Заодно обновляет список папок (счётчики) и, если новое пришло в открытую папку, — список писем. */
 export function useNewMailPolling(opts: {
   folders: Folder[]
@@ -30,7 +30,7 @@ export function useNewMailPolling(opts: {
   }, [opts.folders])
   useEffect(() => {
     const unseenSeen = new Map<string, number>()
-    const lastUid = new Map<string, number>()
+    const cursors = new Map<string, { uidValidity: number | null; lastUid: number }>()
     let stopped = false
     let scanning = false
     let first = true
@@ -56,11 +56,15 @@ export function useNewMailPolling(opts: {
     // Каноническая IMAP-папка известна до завершения LIST. Даже при пустом
     // ящике (начальный UID 0) второй вызов должен запросить новые письма.
     async function inbox() {
-      const after = lastUid.get('INBOX')
-      const r = await api.pollNewMail('INBOX', after ?? 0, after === undefined ? 0 : 5)
+      const cursor = cursors.get('INBOX')
+      const r = await api.pollNewMail('INBOX', cursor?.lastUid ?? 0, cursor ? 5 : 0, cursor?.uidValidity ?? null)
       if (stopped) return
-      lastUid.set('INBOX', Math.max(after ?? 0, r.lastUid))
-      if (after === undefined || !r.items.length) return
+      const sameValidity = cursor !== undefined && cursor.uidValidity === r.uidValidity
+      cursors.set('INBOX', {
+        uidValidity: r.uidValidity,
+        lastUid: sameValidity ? Math.max(cursor.lastUid, r.lastUid) : r.lastUid,
+      })
+      if (!cursor || !r.items.length) return
       const open = folderIdRef.current
       if (open.toUpperCase() === 'INBOX') void loadFirstPage(open, true)
       if (prefsRef.current.mail) announce(undefined, [], r.items, r.items.length)
@@ -81,19 +85,23 @@ export function useNewMailPolling(opts: {
           const shared = sharedMailboxOf(list, f) !== null
           if (shared && !prefsRef.current.shared) { unseenSeen.set(f.id, f.unseen); continue }
           const prev = unseenSeen.get(f.id)
-          const known = lastUid.get(f.id)
+          const known = cursors.get(f.id)
           const isInbox = f.role === 'inbox'
           if (!isInbox && (prev === undefined || f.unseen <= prev)) {
             unseenSeen.set(f.id, f.unseen)
             continue
           }
-          const after = known ?? 0
+          const after = known?.lastUid ?? 0
           const growth = prev === undefined ? 0 : Math.max(0, f.unseen - prev)
           const limit = isInbox ? (known === undefined ? 0 : 5) : (after ? 5 : Math.min(growth, 5))
           try {
-            const r = await api.pollNewMail(f.id, after, limit)
+            const r = await api.pollNewMail(f.id, after, limit, known?.uidValidity ?? null)
             if (stopped) return
-            lastUid.set(f.id, Math.max(after, r.lastUid))
+            const sameValidity = known !== undefined && known.uidValidity === r.uidValidity
+            cursors.set(f.id, {
+              uidValidity: r.uidValidity,
+              lastUid: sameValidity ? Math.max(known.lastUid, r.lastUid) : r.lastUid,
+            })
             unseenSeen.set(f.id, f.unseen)
             if (limit === 0 || !r.items.length) continue
             if (f.id === folderIdRef.current) void loadFirstPage(f.id, true)

@@ -30,6 +30,7 @@ const prefsMod = await load('modulePrefs.ts')
 const badges = await load('railBadges.ts')
 const themeMod = await load('personalTheme.ts')
 const newYearMod = await load('newYear.ts')
+const attachmentPolicy = await load('attachmentPolicy.ts')
 
 test('адрес с именем приводится к чистому и в нижнем регистре; доверие без учёта регистра', () => {
   assert.equal(trustedMod.bareAddress('Иванов Иван <IVAN@Corp.RU>'), 'ivan@corp.ru')
@@ -56,6 +57,18 @@ test('скрытая копия участвует в проверке внеш�
     mode: 'smart', hasAttachments: false, knownDomains: new Set(['corp.ru']),
   })
   assert.equal(check?.external[0]?.address, 'client@external.ru')
+})
+
+test('старые форматы Office и их шаблоны отмечены как потенциально содержащие макросы', () => {
+  for (const name of ['письмо.doc', 'шаблон.DOT', 'старый.xls', 'old.XLT', 'слайды.ppt', 'показ.pps', 'шаблон.pot', 'шаблон.dotm', 'шаблон.xltm', 'шаблон.potm', 'слайды.ppsm', 'надстройка.xla', 'надстройка.xlam', 'надстройка.ppam']) {
+    assert.equal(attachmentPolicy.hasMacros(name), true, name)
+  }
+  for (const name of ['отчёт.docx', 'книга.xlsx', 'презентация.pptx', 'шаблон.dotx', 'шаблон.xltx', 'слайды.ppsx', 'xlsm', 'a.xlsm.pdf']) {
+    assert.equal(attachmentPolicy.hasMacros(name), false, name)
+  }
+  assert.equal(attachmentPolicy.canOpenLocally('письмо.doc'), true)
+  assert.equal(attachmentPolicy.canOpenLocally('шаблон.dot'), true)
+  assert.equal(attachmentPolicy.canOpenLocally('шаблон.pot'), false)
 })
 
 test('обязательные разделы нельзя выключить, необязательные уважаются', () => {

@@ -229,8 +229,8 @@ function mailHook(t, { poll, list, folders = [], exchange = false, shared = true
 }
 
 const primary = { id: 'INBOX', role: 'inbox', selectable: true, unseen: 0 }
-const empty = { items: [], lastUid: 0 }
-const one = { items: [{ uid: 1 }], lastUid: 1 }
+const empty = { items: [], lastUid: 0, uidValidity: null }
+const one = { items: [{ uid: 1 }], lastUid: 1, uidValidity: null }
 
 test('запоздавшее дерево сразу инициализирует подключённый ящик без повторного LIST', async (t) => {
   const h = mailHook(t, { list: () => [], poll: () => empty })
@@ -238,7 +238,7 @@ test('запоздавшее дерево сразу инициализируе�
   h.render([primary, { ...primary, id: 'shared/team/INBOX' }])
   await flush()
   h.render([primary])
-  assert.deepEqual(h.calls, [[1003000, 'INBOX', 0, 0], [1009000, 'shared/team/INBOX', 0, 0]])
+  assert.deepEqual(h.calls, [[1003000, 'INBOX', 0, 0, null], [1009000, 'shared/team/INBOX', 0, 0, null]])
 })
 
 test('пустой INBOX получает первое письмо во время длинного обхода, без второго LIST', async (t) => {
@@ -247,9 +247,9 @@ test('пустой INBOX получает первое письмо во вре�
   const h = mailHook(t, { list: () => slow.promise, poll: () => ++n === 3 ? one : empty })
   await h.clock.advance(123000)
   assert.deepEqual(h.calls, [
-    [1003000, 'INBOX', 0, 0],
-    [1063000, 'INBOX', 0, 5], [1063000, 'LIST'],
-    [1123000, 'INBOX', 0, 5],
+    [1003000, 'INBOX', 0, 0, null],
+    [1063000, 'INBOX', 0, 5, null], [1063000, 'LIST'],
+    [1123000, 'INBOX', 0, 5, null],
   ])
   assert.equal(h.notices.length, 1)
   assert.deepEqual(h.loads, ['INBOX'])
@@ -268,17 +268,37 @@ test('15 секунд ответа не растягивают период до
     poll: () => {
       if (++n === 1) return slow.promise
       if (n === 2) throw Error('offline')
-      return { items: [{ uid: 10 }], lastUid: 10 }
+      return { items: [{ uid: 10 }], lastUid: 10, uidValidity: null }
     },
   })
   await h.clock.advance(18000)
-  slow.resolve({ items: [], lastUid: 9 })
+  slow.resolve({ items: [], lastUid: 9, uidValidity: null })
   await flush()
   await h.clock.advance(105000)
   assert.deepEqual(h.calls.filter(c => c[1] === 'INBOX'), [
-    [1003000, 'INBOX', 0, 0], [1063000, 'INBOX', 9, 5], [1123000, 'INBOX', 9, 5],
+    [1003000, 'INBOX', 0, 0, null], [1063000, 'INBOX', 9, 5, null], [1123000, 'INBOX', 9, 5, null],
   ])
   assert.equal(h.notices.length, 1)
+})
+
+test('смена UIDVALIDITY сбрасывает курсор и не теряет новые письма', async (t) => {
+  let n = 0
+  const h = mailHook(t, {
+    folders: [primary], list: () => [primary],
+    poll: () => {
+      if (++n === 1) return { items: [], lastUid: 12, uidValidity: 7 }
+      if (n === 2) return { items: [{ uid: 3 }], lastUid: 4, uidValidity: 8 }
+      return { items: [], lastUid: 4, uidValidity: 8 }
+    },
+  })
+  await h.clock.advance(123000)
+  assert.deepEqual(h.calls.filter(c => c[1] === 'INBOX'), [
+    [1003000, 'INBOX', 0, 0, null],
+    [1063000, 'INBOX', 12, 5, 7],
+    [1123000, 'INBOX', 4, 5, 8],
+  ])
+  assert.equal(h.notices.length, 1)
+  assert.deepEqual(h.loads, ['INBOX'])
 })
 
 test('подключённые ящики учитывают настройку, рост папки правил по-прежнему проверяется', async (t) => {
@@ -301,5 +321,5 @@ test('подключённые ящики учитывают настройку,
 test('Exchange получает фактическое имя из списка без дополнительного запроса INBOX', async (t) => {
   const h = mailHook(t, { exchange: true, list: () => [{ ...primary, id: 'EWS-Inbox' }], poll: () => empty })
   await h.clock.advance(3000)
-  assert.deepEqual(h.calls, [[1003000, 'LIST'], [1003000, 'EWS-Inbox', 0, 0]])
+  assert.deepEqual(h.calls, [[1003000, 'LIST'], [1003000, 'EWS-Inbox', 0, 0, null]])
 })
