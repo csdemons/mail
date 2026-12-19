@@ -1977,7 +1977,9 @@ button, .module, .message-row, .filter-chip, .text-button, .icon-button,
     --winter-top: 32px;
     --winter-bottom: 18px;
     --winter-side: 14px;
-    --winter-height: calc(100vh / var(--css-zoom, 1) - var(--winter-top) - var(--winter-bottom));
+    /* В WebKit при CSS-масштабе 100vh уже уменьшен; повторное деление на --css-zoom
+       съедало высоту списков. При нативном масштабе --css-zoom равен 1. */
+    --winter-height: calc(100vh - var(--winter-top) - var(--winter-bottom));
     --winter-bg: #f0f7f6;
   }
   html.winter-enabled.theme-dark { --winter-bg: #112931; }
