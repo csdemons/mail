@@ -307,11 +307,11 @@ pub struct UnsubscribeResult {
 /// РћС‚РїРёСЃР°С‚СЊСЃСЏ РѕС‚ СЂР°СЃСЃС‹Р»РєРё: RFC 8058 (РѕРґРёРЅ POST, Р±РµР· Р±СЂР°СѓР·РµСЂР°), РёРЅР°С‡Рµ РїРёСЃСЊРјРѕРј
 /// РЅР° Р°РґСЂРµСЃ РѕС‚РїРёСЃРєРё, РёРЅР°С‡Рµ вЂ” СЃСЃС‹Р»РєР° РґР»СЏ Р±СЂР°СѓР·РµСЂР°.
 #[tauri::command]
-pub async fn unsubscribe(state: State<'_, AppState>, folder: String, uid: u32, confirm: Option<bool>) -> Result<UnsubscribeResult> {
-    let ctx = state.ctx().await?;
+pub async fn unsubscribe(state: State<'_, AppState>, scope: MailScope, folder: String, uid: u32, confirm: Option<bool>) -> Result<UnsubscribeResult> {
+    let ctx = state.mail_ctx(&scope).await?;
     let raw = match local_raw(&ctx, &folder, uid).await {
         Some(r) => r,
-        None => with_conn!(state, c => imap::raw_of(c, &folder, uid))?,
+        None => with_ctx!(ctx, c => imap::raw_of(c, &folder, uid))?,
     };
     let msg = mail_parser::MessageParser::default().parse_headers(&raw).ok_or(AppError::NotFound)?;
     let u = imap::unsubscribe_of(&msg).ok_or_else(|| AppError::Other("Р’ РїРёСЃСЊРјРµ РЅРµС‚ СЃРїРѕСЃРѕР±Р° РѕС‚РїРёСЃР°С‚СЊСЃСЏ".into()))?;
@@ -438,13 +438,13 @@ pub(crate) async fn return_snoozed(ctx: &AccountCtx) -> Result<usize> {
 /// РћС‚РІРµС‚ РЅР° Р·Р°РїСЂРѕСЃ СѓРІРµРґРѕРјР»РµРЅРёСЏ Рѕ РїСЂРѕС‡С‚РµРЅРёРё: `send` вЂ” РѕС‚РїСЂР°РІРёС‚СЊ, РёРЅР°С‡Рµ С‚РѕР»СЊРєРѕ
 /// РѕС‚РјРµС‚РёС‚СЊ, С‡С‚Рѕ РІРѕРїСЂРѕСЃ СЂРµС€С‘РЅ (Р±РѕР»СЊС€Рµ РЅРµ СЃРїСЂР°С€РёРІР°С‚СЊ). РњРµС‚РєР° $MDNSent вЂ” РєР°Рє Сѓ Thunderbird.
 #[tauri::command]
-pub async fn mdn_respond(state: State<'_, AppState>, folder: String, uid: u32, send: bool) -> Result<()> {
-    let ctx = state.ctx().await?;
+pub async fn mdn_respond(state: State<'_, AppState>, scope: MailScope, folder: String, uid: u32, send: bool) -> Result<()> {
+    let ctx = state.mail_ctx(&scope).await?;
     if send {
         let profile = ctx.profile().await;
         let raw = match local_raw(&ctx, &folder, uid).await {
             Some(r) => r,
-            None => with_conn!(state, c => imap::raw_of(c, &folder, uid))?,
+            None => with_ctx!(ctx, c => imap::raw_of(c, &folder, uid))?,
         };
         let msg = mail_parser::MessageParser::default().parse_headers(&raw).ok_or(AppError::NotFound)?;
         let to = msg
@@ -457,7 +457,7 @@ pub async fn mdn_respond(state: State<'_, AppState>, folder: String, uid: u32, s
         let mdn = smtp::build_mdn(&profile.display_name, &profile.email(), &to, msg.subject().unwrap_or_default(), id.as_deref());
         send_as(&ctx, &mdn).await?;
     }
-    with_conn!(state, c => imap::set_keyword(c, &folder, &[uid], "$MDNSent", true))?;
+    with_ctx!(ctx, c => imap::set_keyword(c, &folder, &[uid], "$MDNSent", true))?;
     if let Some(st) = local(&ctx).await {
         st.patch(&folder, uid, |m| m.keywords.push("$MDNSent".into()));
     }

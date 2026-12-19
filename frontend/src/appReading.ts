@@ -4,6 +4,7 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 
 import { api, errorText, NC_MAIL_DIR } from './api'
 import type { Found } from './GlobalSearch'
+import type { MailScope } from './mailDelete'
 import { withSignature } from './mailActions'
 import type { ModuleName } from './viewContext'
 import type { CalEvent, Contact, Draft, MessageDetail, MessageSummary, PickedFile, UnifiedRole } from './types'
@@ -21,6 +22,7 @@ interface FocusSetters {
 }
 
 export interface ReadingDeps extends FocusSetters {
+  scope: MailScope
   setNotice: (text: string) => void
   startDraft: (draft: Draft) => void
   patchMessage: (key: string, patch: Partial<MessageSummary>) => void
@@ -43,6 +45,7 @@ export interface ReadingDeps extends FocusSetters {
 
 export function createReading(deps: ReadingDeps) {
   const {
+    scope,
     setNotice, startDraft, patchMessage, adjustUnseen, messageKey, nextFocus, openHistory, clearSearch,
     lastOpened, detailRequest, detail, myAddress, signature,
     setModule, setUnified, setFolderId, setSelectedKey, setReaderOpen, setDetail, setDetailError, setDetailLoading,
@@ -125,7 +128,7 @@ export function createReading(deps: ReadingDeps) {
       // DKIM в разборе заголовков не проверяется, поэтому одно-клик отписка
       // выполняется только после явного подтверждения.
       if (!window.confirm('Отписаться от рассылки? Будет отправлен запрос на сервер рассылки.')) return
-      const r = await api.unsubscribe(d.folder, d.uid, true)
+      const r = await api.unsubscribe(scope, d.folder, d.uid, true)
       if (r.done) setNotice(`Вы отписаны от рассылки (${r.how}).`)
       else if (r.openUrl) { setNotice('Отписка — на сайте рассылки: открываю в браузере.'); void api.openLink(r.openUrl).catch(() => undefined) }
     } catch (e) {

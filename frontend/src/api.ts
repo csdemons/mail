@@ -93,7 +93,7 @@ export const api = {
   scheduledSendNow: (folder: string, uid: number, resend = false) => invoke<SendResult>('scheduled_send_now', { folder, uid, resend }),
   scheduledCancel: (folder: string, uid: number) => invoke<void>('scheduled_cancel', { folder, uid }),
   sanitizeComposerHtml: (html: string) => invoke<string>('sanitize_composer_html', { html }),
-  mdnRespond: (folder: string, uid: number, send: boolean) => invoke<void>('mdn_respond', { folder, uid, send }),
+  mdnRespond: (scope: MailScope, folder: string, uid: number, send: boolean) => invoke<void>('mdn_respond', { scope, folder, uid, send }),
   desktopPrefsGet: () => invoke<DesktopPrefs>('desktop_prefs_get'),
   desktopPrefsSet: (prefs: DesktopPrefs) => invoke<void>('desktop_prefs_set', { prefs }),
   setUnread: (count: number) => invoke<void>('set_unread', { count }),
@@ -112,7 +112,7 @@ export const api = {
   calendarFileImport: (folder: string, uid: number, index: number, calendarUrl: string, uids: string[]) =>
     invoke<CalendarImport>('calendar_file_import', { folder, uid, index, calendarUrl, uids }),
   markSpam: (folder: string, uids: number[], spam: boolean) => invoke<string>('mark_spam', { folder, uids, spam }),
-  unsubscribe: (folder: string, uid: number, confirm = false) => invoke<{ done: boolean; openUrl: string | null; how: string }>('unsubscribe', { folder, uid, confirm }),
+  unsubscribe: (scope: MailScope, folder: string, uid: number, confirm = false) => invoke<{ done: boolean; openUrl: string | null; how: string }>('unsubscribe', { scope, folder, uid, confirm }),
   snooze: (folder: string, uids: number[], until: string) => invoke<string>('snooze', { folder, uids, until }),
   unsnooze: (folder: string, uids: number[]) => invoke<void>('unsnooze', { folder, uids }),
   categoriesGet: () => invoke<Category[]>('categories_get'),

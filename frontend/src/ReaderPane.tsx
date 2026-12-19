@@ -10,9 +10,11 @@ import MessageBody from './MessageBody'
 import { fontStack, type Appearance } from './appearance'
 import { SkeletonReader } from './Skeleton'
 import type { MessageSummary, Folder, MessageDetail, NcStatus } from './types'
+import type { MailScope } from './mailDelete'
 
 /** Область чтения: панель действий, заголовок, адреса, вложения и текст открытого письма. */
 export interface ReaderPaneProps {
+  scope: MailScope
   setReaderOpen: React.Dispatch<React.SetStateAction<boolean>>
   selected: MessageSummary | undefined
   currentFolder: Folder | undefined
@@ -49,7 +51,7 @@ export interface ReaderPaneProps {
   detailError: string
 }
 
-export default function ReaderPane({ setReaderOpen, selected, currentFolder, detail, continueDraft, openComposer, ncStatus, setTaskFor, toggleFlag, archive, setMovePicker, requestDelete, setPopMenu, dueMenuItems, categoryMenuItems, snoozeMenuItems, setFilterSeed, setShowFilters, markSpam, openInWindow, composeTo, setQuery, openHistory, setNotice, doUnsubscribe, saveAttachment, saveToNextcloud, myAddress, setDetail, patchMessage, appearance, dark, detailLoading, detailError }: ReaderPaneProps) {
+export default function ReaderPane({ scope, setReaderOpen, selected, currentFolder, detail, continueDraft, openComposer, ncStatus, setTaskFor, toggleFlag, archive, setMovePicker, requestDelete, setPopMenu, dueMenuItems, categoryMenuItems, snoozeMenuItems, setFilterSeed, setShowFilters, markSpam, openInWindow, composeTo, setQuery, openHistory, setNotice, doUnsubscribe, saveAttachment, saveToNextcloud, myAddress, setDetail, patchMessage, appearance, dark, detailLoading, detailError }: ReaderPaneProps) {
   return (
     <section className="reader-pane">
       <div className="reader-toolbar">
@@ -122,7 +124,7 @@ export default function ReaderPane({ setReaderOpen, selected, currentFolder, det
           onNotice={setNotice}
           onEdit={ncStatus?.connected ? (i, name) => { setNotice(`Открываю «${name}»…`); api.ncEditAttachment(detail.folder, detail.uid, i, NC_MAIL_DIR).then((r) => setNotice(editNotice(r, name))).catch((e) => setNotice(`Не удалось открыть в редакторе: ${errorText(e)}`)) } : undefined}
         />}
-        <MdnBar detail={detail} me={myAddress} onNotice={setNotice} onDone={() => { setDetail((d) => d && { ...d, keywords: [...d.keywords, '$MDNSent'] }); patchMessage(messageKey(detail), { keywords: [...detail.keywords, '$MDNSent'] }) }} />
+        <MdnBar scope={scope} detail={detail} me={myAddress} onNotice={setNotice} onDone={() => { setDetail((d) => d && { ...d, keywords: [...d.keywords, '$MDNSent'] }); patchMessage(messageKey(detail), { keywords: [...detail.keywords, '$MDNSent'] }) }} />
         <MessageBody detail={detail} scale={appearance.text / 14} dark={dark} font={appearance.readFont ? fontStack(appearance.readFont) : ''} onNotice={setNotice} />
         <div className="reader-actions">
           <button className="primary-button" onClick={() => openComposer('reply')}><Reply size={16} /> Ответить</button>
