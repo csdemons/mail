@@ -74,19 +74,20 @@ pub fn show_main_window(app: AppHandle) {
 pub struct NewMail {
     pub(crate) items: Vec<imap::MessageSummary>,
     pub(crate) last_uid: u32,
+    pub(crate) uid_validity: Option<u32>,
 }
 
 /// Новые непрочитанные письма папки после `after_uid` (для уведомлений).
 #[tauri::command]
-pub async fn poll_new_mail(state: State<'_, AppState>, folder: String, after_uid: u32, limit: u32) -> Result<NewMail> {
-    let (items, last_uid) = if folder.eq_ignore_ascii_case("INBOX") {
-        with_poll_conn!(state, c => imap::new_unseen(c, &folder, after_uid, limit))?
+pub async fn poll_new_mail(state: State<'_, AppState>, folder: String, after_uid: u32, limit: u32, uid_validity: Option<u32>) -> Result<NewMail> {
+    let (items, last_uid, uid_validity) = if folder.eq_ignore_ascii_case("INBOX") {
+        with_poll_conn!(state, c => imap::new_unseen(c, &folder, after_uid, limit, uid_validity))?
     } else {
         // Остальные папки (общие ящики, папки правил) опрашиваются на основном
         // соединении и не должны занимать соединение INBOX.
-        with_conn!(state, c => imap::new_unseen(c, &folder, after_uid, limit))?
+        with_conn!(state, c => imap::new_unseen(c, &folder, after_uid, limit, uid_validity))?
     };
-    Ok(NewMail { items, last_uid })
+    Ok(NewMail { items, last_uid, uid_validity })
 }
 
 /// Всплывающее уведомление ОС. Текст ограничен — уведомления не для длинных писем.

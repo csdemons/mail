@@ -57,8 +57,8 @@ pub struct AppState {
     session_passwords: Mutex<HashMap<String, String>>,
     /// Соединения с другими (неактивными) учётными записями: непрочитанные, общие «Входящие».
     others: Mutex<HashMap<String, Connection>>,
-    /// Последний UID «Входящих» других учётных записей (для уведомлений).
-    others_last: Mutex<HashMap<String, u32>>,
+    /// UIDVALIDITY и последний UID «Входящих» других учётных записей (для уведомлений).
+    others_last: Mutex<HashMap<String, (Option<u32>, u32)>>,
     /// Переключение, отключение учётной записи и выход выполняются по одному.
     switching: Mutex<()>,
     /// Блокировка приложения не должна ждать сетевой проверки другого почтового профиля.
