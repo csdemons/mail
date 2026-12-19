@@ -148,8 +148,9 @@ async fn refresh_folders(ctx: &AccountCtx) -> Result<Vec<Folder>> {
     let mut list = with_ctx!(ctx, c => imap::folder_tree(c))?;
     for f in list.iter_mut().filter(|f| f.selectable) {
         if ctx.is_closed() { return Err(AppError::NotLoggedIn); }
-        // Таймаут и повтор относятся к одной папке. Ожидающие операции получают
-        // соединение перед обработкой следующей папки (FIFO у tokio::Mutex).
+        // Таймаут и повтор относятся к одной папке. Ожидающие операции основного
+        // соединения получают его перед обработкой следующей папки (FIFO у tokio::Mutex).
+        // Опрос INBOX идёт по отдельному соединению и этот обход не ждёт.
         with_ctx!(ctx, c => imap::update_counts(c, f))?;
     }
     if ctx.is_closed() { return Err(AppError::NotLoggedIn); }

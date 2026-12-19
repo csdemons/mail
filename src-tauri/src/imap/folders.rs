@@ -224,7 +224,7 @@ pub async fn list_folders(conn: &mut Connection) -> Result<Vec<Folder>> {
 }
 
 /// Один вызов не дольше обработки одной папки. Интерфейс освобождает соединение
-/// между вызовами, чтобы чтение и опрос INBOX не ждали окончания обхода.
+/// между вызовами, чтобы чтение и другие операции не ждали окончания обхода.
 pub(crate) async fn update_counts(conn: &mut Connection, folder: &mut Folder) -> Result<()> {
     let Backend::Imap(session) = &mut conn.backend else { return Ok(()) };
     let selected = conn.selected.take().as_deref() == Some(folder.id.as_str());
@@ -489,4 +489,3 @@ pub async fn create_folder(conn: &mut Connection, name: &str) -> Result<()> {
     let _ = conn.imap()?.subscribe(name).await;
     Ok(())
 }
-
