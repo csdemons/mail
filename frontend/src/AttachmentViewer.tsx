@@ -6,6 +6,7 @@ import {
 import { api, errorText, formatSize, isOfficeFile, onSessionReset } from './api'
 import type { AttachmentInfo } from './types'
 import CalendarImportDialog, { isCalendarFile } from './CalendarImport'
+import { canOpenLocally, hasMacros } from './attachmentPolicy'
 
 export type PreviewKind = 'image' | 'pdf' | 'text' | 'video' | 'audio' | null
 
@@ -23,20 +24,6 @@ export function previewKind(a: Pick<AttachmentInfo, 'name' | 'contentType'>): Pr
   if (t.startsWith('audio/') || AUDIO_EXT.test(a.name)) return 'audio'
   if (t.startsWith('text/') || t === 'application/json' || t === 'application/xml' || t === 'message/rfc822' || TEXT_EXT.test(a.name)) return 'text'
   return null
-}
-
-/** Что можно открыть программой компьютера прямо из письма (тот же список, что в программе — dragout::openable). */
-const OPENABLE_EXT = /\.(docx?|docm|dotx?|rtf|odt|ott|xlsx?|xlsm|xltx?|csv|ods|ots|pptx?|pptm|ppsx?|odp|otp|pdf|djvu|txt|log|md|xml|json|png|jpe?g|gif|bmp|tiff?|webp|heic|vsdx?|odg|mpp|eml|msg|ics|vcf|mp3|mp4|wav|avi|mkv|mov)$/i
-/** Документы с макросами — только после подтверждения (dragout::has_macros). */
-const MACRO_EXT = /\.(docm|xlsm|pptm)$/i
-export function hasMacros(name: string): boolean {
-  return MACRO_EXT.test(name.trim().replace(/[. ]+$/, ''))
-}
-
-export function canOpenLocally(name: string): boolean {
-  const n = name.trim().replace(/[. ]+$/, '')
-  const dot = n.lastIndexOf('.')
-  return dot > 0 && OPENABLE_EXT.test(n)
 }
 
 function mediaMime(a: AttachmentInfo, kind: 'video' | 'audio'): string {
@@ -181,8 +168,8 @@ export function AttachmentList({ folder, uid, attachments, onSave, onCloud, clou
       {importing && onNotice && <CalendarImportDialog folder={folder} uid={uid} attachment={importing} onClose={() => setImporting(null)} onNotice={onNotice} />}
       {macroAsk && (
         <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setMacroAsk(null) }}>
-          <div className="settings-modal macro-ask" role="alertdialog" aria-label="Документ с макросами">
-            <div className="compose-header"><div><strong>Документ с макросами</strong><small>{macroAsk.name}</small></div></div>
+          <div className="settings-modal macro-ask" role="alertdialog" aria-label="Документ может содержать макросы">
+            <div className="compose-header"><div><strong>Документ может содержать макросы</strong><small>{macroAsk.name}</small></div></div>
             <p>В файле могут быть макросы — программы, которые выполнятся на вашем компьютере. Через такие документы часто распространяют вирусы.
               Открывайте его, только если ждали этот файл и доверяете отправителю; не разрешайте макросы, если программа спросит.</p>
             <div className="settings-actions">

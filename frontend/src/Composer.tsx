@@ -256,9 +256,9 @@ export default function Composer({ from, draft, contacts, ncConnected, onClose, 
       await api.pickedOpen(f.id)
     } catch (e) {
       const text = errorText(e)
-      // Документ с макросами открываем только после явного подтверждения —
+      // Документ с макросами (в том числе старый .doc/.xls/.ppt) открываем только после явного подтверждения —
       // так же, как при открытии вложения из письма.
-      if (!/макрос/i.test(text) || !window.confirm(`«${f.name}» содержит макросы. Открыть только если доверяете файлу?`)) {
+      if (!/макрос/i.test(text) || !window.confirm(`«${f.name}» может содержать макросы. Открыть только если доверяете файлу?`)) {
         setError(`Не удалось открыть файл: ${text}`)
         return
       }
