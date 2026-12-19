@@ -31,7 +31,7 @@ pub fn check(name: &str, trust: Trust, allow_macros: bool) -> Result<()> {
         }
         if crate::dragout::has_macros(name) && !allow_macros {
             return Err(AppError::Other(format!(
-                "«{name}» содержит макросы — откройте его, только если доверяете отправителю (нужно подтверждение)"
+                "«{name}» может содержать макросы — откройте его, только если доверяете отправителю (нужно подтверждение)"
             )));
         }
     }
@@ -66,5 +66,10 @@ mod tests {
         assert!(check("Расчёт.xlsm", Trust::Mail, false).is_err());
         assert!(check("Расчёт.xlsm", Trust::Mail, true).is_ok());
         assert!(check("Расчёт.xlsm", Trust::Local, false).is_ok());
+        for legacy in ["письмо.doc", "шаблон.DOT", "старый.xls", "old.XLT", "слайды.ppt", "показ.pps"] {
+            assert!(check(legacy, Trust::Mail, false).is_err(), "{legacy}");
+            assert!(check(legacy, Trust::Mail, true).is_ok(), "{legacy}");
+            assert!(check(legacy, Trust::Local, false).is_ok(), "{legacy}");
+        }
     }
 }
