@@ -558,7 +558,7 @@ impl DavClient {
         let Some(resps) = self.report(&url, &query).await? else { return Ok(None) };
         for r in resps {
             // text-match ищет подстроку — проверяем UID точно.
-            let exact = r.text(NS_CAL, "calendar-data").is_some_and(|d| d.lines().any(|l| l.trim_end_matches('\r').strip_prefix("UID:").is_some_and(|v| v.trim() == uid)));
+            let exact = r.text(NS_CAL, "calendar-data").is_some_and(|d| contains_uid(d, uid));
             if exact {
                 let href = url.join(&r.href).map(|u| u.to_string()).unwrap_or_else(|_| r.href.clone());
                 return Ok(Some((href, r.text(NS_DAV, "getetag").map(|e| e.trim().to_string()))));
@@ -567,4 +567,3 @@ impl DavClient {
         Ok(None)
     }
 }
-

@@ -175,6 +175,16 @@ mod tests {
     }
 
     #[test]
+    fn finds_uid_when_server_folds_the_line() {
+        let uid = "040000008200E00074C5B7101A82E00800000000904F93E3828DDD01000000000000000010000000954097EF5C52F442A6D3D4AB2C58EEFE";
+        let folded = fold(&format!("UID:{uid}"));
+        assert!(folded.contains("\r\n "), "UID is not folded: {folded}");
+        let data = format!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n{folded}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+        assert!(contains_uid(&data, uid));
+        assert!(!contains_uid(&data, "другой-uid"));
+    }
+
+    #[test]
     fn maps_windows_timezones_and_durations() {
         assert_eq!(tz_of(Some("Russian Standard Time")).map(|t| t.name()), Some("Europe/Moscow"));
         assert_eq!(parse_duration("PT1H30M"), Some(chrono::Duration::minutes(90)));
@@ -190,4 +200,3 @@ mod tests {
         assert_eq!(r[0].text(NS_DAV, "displayname"), Some("Личный"));
     }
 }
-
