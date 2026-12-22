@@ -58,6 +58,26 @@ pub(crate) fn contains_uid(data: &str, uid: &str) -> bool {
     })
 }
 
+/// Наибольший `SEQUENCE` среди VEVENT объекта: по нему видно, какая версия
+/// приглашения новее. Без `SEQUENCE` — 0 (RFC 5545).
+pub(crate) fn event_sequence(data: &str) -> u32 {
+    let mut in_event = false;
+    let mut best = 0;
+    for line in unfold(data) {
+        let Some((name, value)) = line.split_once(':') else { continue };
+        let name = name.split(';').next().unwrap_or_default().trim().to_ascii_uppercase();
+        let value = value.trim();
+        if name == "BEGIN" && value.eq_ignore_ascii_case("VEVENT") {
+            in_event = true;
+        } else if name == "END" && value.eq_ignore_ascii_case("VEVENT") {
+            in_event = false;
+        } else if in_event && name == "SEQUENCE" {
+            best = best.max(value.parse().unwrap_or(0));
+        }
+    }
+    best
+}
+
 fn prop_name(line: &str) -> String {
     line.split([';', ':']).next().unwrap_or_default().to_ascii_uppercase()
 }
