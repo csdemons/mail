@@ -489,18 +489,21 @@ pub async fn calendar_file_preview(state: State<'_, AppState>, folder: String, u
 pub struct CalendarImport {
     pub(crate) added: u32,
     pub(crate) updated: u32,
+    /// В календаре уже более новая версия события (SEQUENCE); не перезаписываем.
+    pub(crate) skipped: u32,
     pub(crate) errors: Vec<String>,
 }
 
 /// Добавить события файла календаря из письма в календарь. Событие, которое уже
-/// есть в этом календаре (тот же UID — например, обновлённое расписание), заменяется.
+/// есть в этом календаре (тот же UID), заменяется только более новой версией
+/// (SEQUENCE); устаревшая версия из письма пропускается.
 #[tauri::command]
 pub async fn calendar_file_import(state: State<'_, AppState>, folder: String, uid: u32, index: usize, calendar_url: String, uids: Option<Vec<String>>) -> Result<CalendarImport> {
     let ctx = state.ctx().await?;
     let events = ics_attachment(&ctx, &folder, uid, index).await?;
     if exchange(&ctx) {
         let cal = ews_calendars(&ctx).await?.into_iter().find(|c| c.url == calendar_url).ok_or_else(|| AppError::Other("Календарь не найден".into()))?;
-        let mut result = CalendarImport { added: 0, updated: 0, errors: Vec::new() };
+        let mut result = CalendarImport { added: 0, updated: 0, skipped: 0, errors: Vec::new() };
         for e in events.iter().filter(|e| uids.as_ref().is_none_or(|u| u.contains(&e.uid))) {
             match with_ctx!(ctx, c => async { ews_of(c)?.import_ics(&cal, e).await }) {
                 Ok(true) => result.updated += 1,
@@ -520,10 +523,15 @@ pub async fn calendar_file_import(state: State<'_, AppState>, folder: String, ui
         .find(|c| c.url == calendar_url)
         .ok_or_else(|| AppError::Other("Календарь не найден".into()))?;
     require_writable(&cal)?;
-    let mut result = CalendarImport { added: 0, updated: 0, errors: Vec::new() };
+    let mut result = CalendarImport { added: 0, updated: 0, skipped: 0, errors: Vec::new() };
     for e in events.iter().filter(|e| uids.as_ref().is_none_or(|u| u.contains(&e.uid))) {
+        let incoming_sequence = dav::event_sequence(&e.ics);
         let done = match client.find_uid(&cal, &e.uid).await {
-            Ok(Some((href, etag))) => client.put(&href, "text/calendar; charset=utf-8", &e.ics, Some(etag.as_deref().unwrap_or("*"))).await.map(|_| false),
+            Ok(Some((_, _, existing_sequence))) if incoming_sequence < existing_sequence => {
+                result.skipped += 1;
+                continue;
+            }
+            Ok(Some((href, etag, _))) => client.put(&href, "text/calendar; charset=utf-8", &e.ics, Some(etag.as_deref().unwrap_or("*"))).await.map(|_| false),
             Ok(None) => match collection_child(&cal.url, &dav::resource_name(&e.uid), "ics") {
                 Ok(href) => client.put(&href, "text/calendar; charset=utf-8", &e.ics, None).await.map(|_| true),
                 Err(err) => Err(err),

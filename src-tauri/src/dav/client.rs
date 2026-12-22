@@ -548,8 +548,8 @@ impl DavClient {
 }
 
 impl DavClient {
-    /// Событие с этим UID уже есть в календаре: его адрес и ETag.
-    pub async fn find_uid(&mut self, cal: &Collection, uid: &str) -> Result<Option<(String, Option<String>)>> {
+    /// Событие с этим UID уже есть в календаре: его адрес, ETag и версия (SEQUENCE).
+    pub async fn find_uid(&mut self, cal: &Collection, uid: &str) -> Result<Option<(String, Option<String>, u32)>> {
         let url = Url::parse(&cal.url).map_err(|e| AppError::Other(e.to_string()))?;
         let query = format!(
             r#"<?xml version="1.0" encoding="utf-8"?><c:calendar-query xmlns:d="DAV:" xmlns:c="{NS_CAL}"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:prop-filter name="UID"><c:text-match collation="i;octet">{}</c:text-match></c:prop-filter></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#,
@@ -561,7 +561,8 @@ impl DavClient {
             let exact = r.text(NS_CAL, "calendar-data").is_some_and(|d| contains_uid(d, uid));
             if exact {
                 let href = url.join(&r.href).map(|u| u.to_string()).unwrap_or_else(|_| r.href.clone());
-                return Ok(Some((href, r.text(NS_DAV, "getetag").map(|e| e.trim().to_string()))));
+                let sequence = r.text(NS_CAL, "calendar-data").map(event_sequence).unwrap_or(0);
+                return Ok(Some((href, r.text(NS_DAV, "getetag").map(|e| e.trim().to_string()), sequence)));
             }
         }
         Ok(None)

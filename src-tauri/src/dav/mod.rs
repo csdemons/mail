@@ -185,6 +185,13 @@ mod tests {
     }
 
     #[test]
+    fn reads_latest_sequence_from_folded_event() {
+        let data = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u\r\nSEQUENCE:3\r\nDESCRIPTION:длинный\r\n текст\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:u\r\nSEQUENCE:5\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        assert_eq!(event_sequence(data), 5);
+        assert_eq!(event_sequence("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"), 0);
+    }
+
+    #[test]
     fn maps_windows_timezones_and_durations() {
         assert_eq!(tz_of(Some("Russian Standard Time")).map(|t| t.name()), Some("Europe/Moscow"));
         assert_eq!(parse_duration("PT1H30M"), Some(chrono::Duration::minutes(90)));

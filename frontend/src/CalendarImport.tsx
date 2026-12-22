@@ -64,7 +64,7 @@ export default function CalendarImportDialog({ folder, uid, attachment, onClose,
       const r = await api.calendarFileImport(folder, uid, attachment.index, calendar, [...chosen])
       try { localStorage.setItem(CAL_KEY, calendar) } catch { /* нет хранилища */ }
       const name = file.calendars.find((c) => c.url === calendar)?.name ?? 'календарь'
-      const parts = [r.added > 0 ? `добавлено: ${r.added}` : '', r.updated > 0 ? `обновлено: ${r.updated}` : ''].filter(Boolean).join(', ')
+      const parts = [r.added > 0 ? `добавлено: ${r.added}` : '', r.updated > 0 ? `обновлено: ${r.updated}` : '', r.skipped > 0 ? `уже в календаре: ${r.skipped}` : ''].filter(Boolean).join(', ')
       onNotice(`Календарь «${name}» — ${parts}.${r.errors.length ? ` Не удалось: ${r.errors.join('; ')}` : ''}`)
       onClose()
     } catch (e) {
@@ -109,7 +109,7 @@ export default function CalendarImportDialog({ folder, uid, attachment, onClose,
             </label>
           </li>)}
         </ul>
-        <p className="muted ics-help">Если событие из этого файла уже добавлено (например, пришло обновлённое расписание), оно заменится новой версией, а не задвоится.</p>
+        <p className="muted ics-help">Если событие уже добавлено, более новая версия из файла заменит его, а устаревшая не перезапишет событие в календаре и не создаст дубликат.</p>
         <div className="ics-buttons">
           <button className="primary-button" disabled={busy || !calendar || chosen.size === 0} onClick={() => void add()}>
             {busy ? <Loader2 className="spin" size={15} /> : <CalendarPlus size={15} />} Добавить{chosen.size > 1 ? ` (${chosen.size})` : ''}
