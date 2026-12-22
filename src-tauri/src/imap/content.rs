@@ -449,10 +449,19 @@ pub async fn get_attachment(
     attachment_in(&raw, index)
 }
 
-/// Все вложения исходника письма: имя и содержимое (для пересылки).
+/// Обычные вложения исходника письма (для пересылки): встроенные картинки,
+/// использованные в HTML, остаются в теле письма и отдельными файлами не дублируются.
 pub fn attachments_in(raw: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
     let msg = MessageParser::default().parse(raw).ok_or(AppError::NotFound)?;
-    Ok(msg.attachments().enumerate().map(|(i, part)| (attachment_name(part, i), part.contents().to_vec())).collect())
+    let inline = crate::html::html_part(&msg)
+        .map(|html| crate::html::render(&msg, html, None).inline)
+        .unwrap_or_default();
+    Ok(msg
+        .attachments()
+        .enumerate()
+        .filter(|(i, _)| !inline.contains(i))
+        .map(|(i, part)| (attachment_name(part, i), part.contents().to_vec()))
+        .collect())
 }
 
 /// Исходник письма с сервера (папка открывается при необходимости).
@@ -475,4 +484,18 @@ pub async fn raw_of(conn: &mut Connection, folder: &str, uid: u32) -> Result<Vec
     conn.ensure_selected(folder).await?;
     let fetches: Vec<Fetch> = conn.imap()?.uid_fetch(uid.to_string(), "(UID BODY.PEEK[])").await?.try_collect().await?;
     fetches.iter().find(|f| f.uid == Some(uid)).and_then(|f| f.body()).map(<[u8]>::to_vec).ok_or(AppError::NotFound)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::attachments_in;
+
+    #[test]
+    fn forward_skips_inline_images_but_keeps_regular_attachments() {
+        let raw = b"From: a@b.ru\r\nTo: c@d.ru\r\nSubject: t\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"M\"\r\n\r\n--M\r\nContent-Type: multipart/related; boundary=\"R\"\r\n\r\n--R\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Hi <img src=\"cid:logo@x\"></p>\r\n--R\r\nContent-Type: image/png\r\nContent-ID: <logo@x>\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--R--\r\n--M\r\nContent-Type: application/pdf; name=\"plan.pdf\"\r\nContent-Disposition: attachment; filename=\"plan.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQ=\r\n--M--\r\n";
+        let parts = attachments_in(raw).expect("parse");
+        assert_eq!(parts.len(), 1, "{parts:?}");
+        assert_eq!(parts[0].0, "plan.pdf");
+        assert_eq!(parts[0].1, b"%PDF-1.4");
+    }
 }

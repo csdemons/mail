@@ -31,6 +31,9 @@ export async function forwardDraft(m: MessageDetail, me: string, signature = '')
 const withPrefix = (prefix: string, subj: string) =>
   new RegExp(`^${prefix}:`, 'i').test(subj.trim()) ? subj.trim() : `${prefix}: ${subj.trim()}`
 
+const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+const textHtml = (text: string) => text.split('\n').map((line) => `<div>${escapeHtml(line) || '<br>'}</div>`).join('')
+
 /** Черновик ответа, ответа всем или пересылки. `me` — свой адрес (исключается из «Ответить всем»). */
 /** Подпись — над цитатой (как в Outlook), отделена стандартной строкой «-- ». */
 export function withSignature(body: string, signature: string): string {
@@ -42,13 +45,18 @@ export function buildDraft(mode: 'reply' | 'replyAll' | 'forward', m: MessageDet
   const sender = m.fromName ? `${m.fromName} <${m.fromAddress}>` : m.fromAddress
   const header = `${formatFullDate(m.date)}, ${senderLabel(m)} пишет:`
   if (mode === 'forward') {
+    const forwarded = `---------- Пересланное сообщение ----------\nОт: ${sender}\nДата: ${formatFullDate(m.date)}\nТема: ${m.subject}\nКому: ${m.to.join(', ')}${m.cc.length ? `\nКопия: ${m.cc.join(', ')}` : ''}`
+    const prefix = withSignature('', signature) + `\n\n${forwarded}\n\n`
     return {
       mode,
       to: '',
       cc: '',
       bcc: '',
       subject: withPrefix('Fwd', m.subject),
-      body: withSignature('', signature) + `\n\n---------- Пересланное сообщение ----------\nОт: ${sender}\nДата: ${formatFullDate(m.date)}\nТема: ${m.subject}\nКому: ${m.to.join(', ')}${m.cc.length ? `\nКопия: ${m.cc.join(', ')}` : ''}\n\n${m.bodyText}`,
+      body: prefix + m.bodyText,
+      // HTML сохраняет встроенные картинки (data:-адреса); Composer заново приложит их
+      // к письму как inline-части. Без этого при пересылке оставался только текст.
+      html: m.bodyHtml ? textHtml(prefix) + m.bodyHtml : undefined,
       inReplyTo: null,
       references: null,
     }
