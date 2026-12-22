@@ -47,6 +47,17 @@ pub(crate) fn unfold(text: &str) -> Vec<String> {
     lines
 }
 
+/// Есть ли в календарном объекте VEVENT с ровно таким UID. Сервер может
+/// перенести длинный `UID:` на следующую строку (RFC 5545), поэтому сравниваем
+/// уже развёрнутые строки.
+pub(crate) fn contains_uid(data: &str, uid: &str) -> bool {
+    unfold(data).iter().any(|line| {
+        let Some((name, value)) = line.split_once(':') else { return false };
+        name.split(';').next().is_some_and(|n| n.eq_ignore_ascii_case("UID"))
+            && value.trim() == uid
+    })
+}
+
 fn prop_name(line: &str) -> String {
     line.split([';', ':']).next().unwrap_or_default().to_ascii_uppercase()
 }
@@ -385,4 +396,3 @@ pub fn resource_name(uid: &str) -> String {
 pub fn new_uid() -> String {
     uuid::Uuid::new_v4().to_string()
 }
-
