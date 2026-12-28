@@ -49,6 +49,15 @@ export default function AppearanceSettings({ accountKey }: { accountKey: string 
         </span>
       </label>
       <label>
+        <span>Стиль</span>
+        <span className="segmented" role="radiogroup" aria-label="Стиль оформления">
+          {([['modern', 'Современный'], ['glass', 'Стекло'], ['graphite', 'Графит']] as const).map(([v, t]) => (
+            <button key={v} type="button" role="radio" aria-checked={a.design === v} className={a.design === v ? 'active' : ''} onClick={() => setAppearance({ design: v })}>{t}</button>
+          ))}
+        </span>
+        <small className="settings-hint">«Стекло» — светлый стиль, «Графит» — тёмный. Выбор другой темы вернёт «Современный».</small>
+      </label>
+      <label>
         <span>Праздничная рамка</span>
         <select value={a.winterFrame} onChange={(e) => {
           const value = e.currentTarget.value
@@ -59,16 +68,20 @@ export default function AppearanceSettings({ accountKey }: { accountKey: string 
           <option value="off">Выключена</option>
         </select>
       </label>
-      <label>
-        <span>Цвет кнопок и выделения</span>
-        <span className="accent-colors" role="radiogroup" aria-label="Цвет">
-          {ACCENTS.map((c, i) => (
-            <button key={c} type="button" role="radio" aria-checked={(a.accent || ACCENTS[0]) === c} aria-label={i === 0 ? 'Цвет: стандартный' : `Цвет ${c}`}
-              className={`accent-color ${(a.accent || ACCENTS[0]) === c ? 'selected' : ''}`} style={{ background: c }} onClick={() => setAppearance({ accent: i === 0 ? '' : c })} />
-          ))}
-          <input type="color" aria-label="Свой цвет" title="Свой цвет" value={a.accent || ACCENTS[0]} onChange={(e) => setAppearance({ accent: e.target.value.toLowerCase() === ACCENTS[0] ? '' : e.target.value.toLowerCase() })} />
-        </span>
-      </label>
+      {a.design === 'modern' ? (
+        <label>
+          <span>Цвет кнопок и выделения</span>
+          <span className="accent-colors" role="radiogroup" aria-label="Цвет">
+            {ACCENTS.map((c, i) => (
+              <button key={c} type="button" role="radio" aria-checked={(a.accent || ACCENTS[0]) === c} aria-label={i === 0 ? 'Цвет: стандартный' : `Цвет ${c}`}
+                className={`accent-color ${(a.accent || ACCENTS[0]) === c ? 'selected' : ''}`} style={{ background: c }} onClick={() => setAppearance({ accent: i === 0 ? '' : c })} />
+            ))}
+            <input type="color" aria-label="Свой цвет" title="Свой цвет" value={a.accent || ACCENTS[0]} onChange={(e) => setAppearance({ accent: e.target.value.toLowerCase() === ACCENTS[0] ? '' : e.target.value.toLowerCase() })} />
+          </span>
+        </label>
+      ) : (
+        <small className="settings-hint">Стили «Стекло» и «Графит» используют собственную палитру. Верните «Современный», чтобы выбрать свой цвет кнопок и выделения.</small>
+      )}
       <label>
         <span>Шрифт интерфейса</span>
         <FontPick label="Шрифт интерфейса" value={a.uiFont} empty="Системный" installed={installed} onChange={(v) => setAppearance({ uiFont: v })} />
