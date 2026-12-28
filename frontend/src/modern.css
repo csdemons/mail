@@ -211,3 +211,34 @@ html[data-density="compact"] .message-row .sender-avatar { width: 28px; height: 
   .message-row { padding: 11px 10px; }
   .message-list { padding: 0 4px 8px; }
 }
+
+/* Микровзаимодействия по мотивам Open UI (21ar/open-ui): у Outlook 1926191954
+   аватар выбранного письма превращается в галочку, у Outlook 1245046330
+   иконочная навигация отвечает на действие коротким пружинным откликом,
+   а модальные поверхности (1496420209) получают размытие фона. */
+@keyframes ui-check-pop {
+  0% { opacity: 0; transform: scale(.72); }
+  55% { opacity: 1; transform: scale(1.08); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes ui-tab-pop {
+  0% { transform: scale(.86); }
+  55% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+.message-row.checked .sender-avatar { position: relative; color: transparent; }
+.message-row.checked .sender-avatar::after {
+  content: '✓'; position: absolute; inset: 0; display: grid; place-items: center;
+  border-radius: 50%; background: var(--blue); color: #fff;
+  font-size: 17px; font-weight: 700; line-height: 1;
+  animation: ui-check-pop 280ms cubic-bezier(.34, 1.56, .64, 1) both;
+}
+.message-row.checked .sender-avatar img { opacity: 0; }
+.module.active svg { animation: ui-tab-pop 320ms cubic-bezier(.34, 1.56, .64, 1) both; }
+.module:active { transform: scale(.94); }
+.module.active:active { transform: scale(.94); }
+.icon-button:active { transform: scale(.94); }
+.filter-chip:active { transform: scale(.97); }
+.primary-button:active, .secondary-button:active { transform: translateY(1px) scale(.985); }
+.talk-bubble { transition: box-shadow var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
+.talk-bubble:hover { transform: translateY(-1px); box-shadow: var(--e-2); }
