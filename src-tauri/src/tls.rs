@@ -5,6 +5,8 @@
 //! CalDAV/CardDAV, EWS, SOGo, Nextcloud и автообнаружение. Проверка обновлений и загрузка
 //! картинок или ссылок из писем остаются на системном хранилище: вшитый УЦ не должен
 //! давать возможности подменить обновление программы или запрос к произвольному адресу.
+//! На Windows 8/8.1 встроенные публичные сертификаты при запуске также добавляются
+//! в доверенные хранилища текущего пользователя — старый Schannel не принимает их из памяти.
 
 use std::path::PathBuf;
 
@@ -97,6 +99,87 @@ fn all_der() -> Vec<Vec<u8>> {
         }
     }
     out
+}
+
+/// Windows 8/8.1: Schannel не принимает корни, добавленные только в память
+/// TLS-соединения. Один раз при запуске переносим встроенные публичные корни
+/// Минцифры в доверенные хранилища текущего пользователя (то же, что ручная
+/// установка сертификатов). На Windows 10/11 это не нужно и не выполняется.
+#[cfg(windows)]
+pub fn prepare_windows_roots() {
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
+
+    let before_10 = unsafe {
+        let ntdll: Vec<u16> = "ntdll.dll\0".encode_utf16().collect();
+        let handle = GetModuleHandleW(ntdll.as_ptr());
+        if handle.is_null() {
+            return;
+        }
+        let Some(ver) = GetProcAddress(handle, c"RtlGetVersion".as_ptr().cast()) else { return };
+        let f: unsafe extern "system" fn(*mut OSVERSIONINFOW) -> i32 = std::mem::transmute(ver);
+        let mut info: OSVERSIONINFOW = std::mem::zeroed();
+        info.dwOSVersionInfoSize = std::mem::size_of::<OSVERSIONINFOW>() as u32;
+        f(&mut info) == 0 && info.dwMajorVersion < 10
+    };
+    if !before_10 {
+        return;
+    }
+    let mut added = 0usize;
+    let mut failed = 0usize;
+    for der in bundled_der() {
+        let store = if is_self_issued(der) { "Root" } else { "CA" };
+        if add_to_user_store(store, der) {
+            added += 1;
+        } else {
+            failed += 1;
+        }
+    }
+    log::info!("Windows 8/8.1: корни УЦ Минцифры в хранилище пользователя: добавлено {added}, не удалось {failed}");
+}
+
+/// Корневой сертификат отличается от выпускающего тем, что подписан сам собой.
+#[cfg(any(windows, test))]
+fn is_self_issued(der: &[u8]) -> bool {
+    x509_parser::parse_x509_certificate(der).is_ok_and(|(_, cert)| {
+        cert.subject().as_raw() == cert.issuer().as_raw()
+    })
+}
+
+#[cfg(windows)]
+fn add_to_user_store(store_name: &str, der: &[u8]) -> bool {
+    use windows_sys::Win32::Security::Cryptography::{
+        CertAddEncodedCertificateToStore, CertCloseStore, CertOpenStore, CERT_OPEN_STORE_FLAGS, CERT_STORE_ADD_USE_EXISTING,
+        CERT_STORE_OPEN_EXISTING_FLAG, CERT_STORE_PROV_SYSTEM_W, CERT_SYSTEM_STORE_CURRENT_USER, PKCS_7_ASN_ENCODING,
+        X509_ASN_ENCODING,
+    };
+    let name: Vec<u16> = store_name.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let store = CertOpenStore(
+            CERT_STORE_PROV_SYSTEM_W,
+            0,
+            0,
+            (CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_OPEN_EXISTING_FLAG) as CERT_OPEN_STORE_FLAGS,
+            name.as_ptr().cast(),
+        );
+        if store.is_null() {
+            log::warn!("Не удалось открыть хранилище сертификатов Windows «{store_name}»: {}", std::io::Error::last_os_error());
+            return false;
+        }
+        let ok = CertAddEncodedCertificateToStore(
+            store,
+            X509_ASN_ENCODING | PKCS_7_ASN_ENCODING,
+            der.as_ptr(),
+            der.len() as u32,
+            CERT_STORE_ADD_USE_EXISTING,
+            std::ptr::null_mut(),
+        );
+        if ok == 0 {
+            log::warn!("Не удалось добавить корневой сертификат в Windows «{store_name}»: {}", std::io::Error::last_os_error());
+        }
+        CertCloseStore(store, 0);
+        ok != 0
+    }
 }
 
 /// Строка для диагностики: сколько корней вшито и добавлено из файла.
@@ -296,6 +379,13 @@ mod tests {
             native_tls::Certificate::from_der(&der).expect("корневой сертификат не читается как X.509");
         }
         assert!(roots_info().contains("вшитых"));
+    }
+
+    #[test]
+    fn bundled_set_has_one_root_and_two_intermediates() {
+        let ders = bundled_der();
+        assert_eq!(ders.len(), 3);
+        assert_eq!(ders.iter().filter(|der| is_self_issued(der)).count(), 1);
     }
 
     #[test]

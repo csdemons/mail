@@ -23,6 +23,8 @@ export interface Appearance {
   /** Цвет акцента (кнопки, выделение) — #rrggbb; '' — фирменный синий. */
   accent: string
   winterFrame: WinterFrame
+  /** Встроенный стиль интерфейса: современный, светлое стекло или тёмный графит. */
+  design: 'modern' | 'glass' | 'graphite'
   /** Тема: светлая, тёмная или как в системе. */
   theme: 'light' | 'dark' | 'system'
 }
@@ -31,7 +33,7 @@ export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75]
 export const TEXT_MIN = 12
 export const TEXT_MAX = 22
 const KEY = 'atom.appearance'
-const DEFAULTS: Appearance = { zoom: 1, text: 14, density: 'normal', uiFont: '', readFont: '', composeFont: '', composeSize: 14, accent: '', winterFrame: 'auto', theme: 'system' }
+const DEFAULTS: Appearance = { zoom: 1, text: 14, density: 'normal', uiFont: '', readFont: '', composeFont: '', composeSize: 14, accent: '', winterFrame: 'auto', design: 'modern', theme: 'system' }
 export const COMPOSE_SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20, 24]
 
 /** Системный набор шрифтов интерфейса (как в styles.css). */
@@ -88,7 +90,11 @@ function read(): Appearance {
       try { const old = localStorage.getItem('rrcki-mail.theme'); if (old === 'dark' || old === 'light') theme = old } catch { /* нет хранилища */ }
     }
     const winterFrame = v.winterFrame === 'off' || v.winterFrame === 'always' ? v.winterFrame : 'auto'
-    return { zoom, text, density, winterFrame, uiFont: cleanFont(v.uiFont), readFont: cleanFont(v.readFont), composeFont: cleanFont(v.composeFont), composeSize, accent: cleanAccent(v.accent), theme }
+    const design: Appearance['design'] = v.design === 'glass' || v.design === 'graphite' ? v.design : 'modern'
+    // «Стекло» — светлый стиль, «Графит» — тёмный: не даём теме и стилю разойтись.
+    if (design === 'glass') theme = 'light'
+    if (design === 'graphite') theme = 'dark'
+    return { zoom, text, density, winterFrame, design, uiFont: cleanFont(v.uiFont), readFont: cleanFont(v.readFont), composeFont: cleanFont(v.composeFont), composeSize, accent: cleanAccent(v.accent), theme }
   } catch {
     return { ...DEFAULTS }
   }
@@ -100,9 +106,10 @@ const listeners = new Set<(a: Appearance) => void>()
 // Настройка рамки общая для уже открытых окон. Не сбрасываем их локальный масштаб.
 if (typeof window !== 'undefined') window.addEventListener('storage', (event) => {
   if (event.key !== KEY && event.key !== null) return
-  const { winterFrame } = read()
-  if (winterFrame === current.winterFrame) return
-  current = { ...current, winterFrame }
+  const { winterFrame, design, theme } = read()
+  if (winterFrame === current.winterFrame && design === current.design && theme === current.theme) return
+  current = { ...current, winterFrame, design, theme }
+  applyAppearance(current)
   listeners.forEach((l) => l(current))
 })
 
@@ -111,6 +118,7 @@ export function applyAppearance(a: Appearance = current) {
   const root = document.documentElement
   root.style.setProperty('--content-font', `${a.text}px`)
   root.dataset.density = a.density
+  root.dataset.design = a.design
   root.style.setProperty('--ui-font', fontStack(a.uiFont))
   root.style.setProperty('--read-font', a.readFont ? fontStack(a.readFont) : 'inherit')
   root.style.setProperty('--compose-font', fontStack(a.composeFont, 'Arial, Helvetica, sans-serif'))
@@ -143,7 +151,17 @@ export function getAppearance(): Appearance {
 }
 
 export function setAppearance(patch: Partial<Appearance>) {
-  current = { ...current, ...patch }
+  const next = { ...current, ...patch }
+  if (next.design !== 'glass' && next.design !== 'graphite') next.design = 'modern'
+  // Стиль «Стекло» светлый, «Графит» тёмный. Выбор другой темы возвращает
+  // «Современный», а выбор стиля сам выставляет подходящую тему.
+  if (patch.design === 'glass' || patch.design === 'graphite') {
+    next.theme = patch.design === 'graphite' ? 'dark' : 'light'
+  } else if (patch.theme !== undefined) {
+    if (next.design === 'glass' && next.theme !== 'light') next.design = 'modern'
+    if (next.design === 'graphite' && next.theme !== 'dark') next.design = 'modern'
+  }
+  current = next
   try { localStorage.setItem(KEY, JSON.stringify(current)) } catch { /* нет хранилища — только на этот сеанс */ }
   applyAppearance(current)
   listeners.forEach((l) => l(current))

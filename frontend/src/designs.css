@@ -1,0 +1,240 @@
+/* Встроенные стили «Стекло» и «Графит». Включаются атрибутом
+   <html data-design="glass|graphite"> из «Настройки → Вид → Стиль».
+   «Современный» — обычные стили приложения, без дополнительных правил. */
+
+/* ==========================================================================
+   Glass — светлое «жидкое стекло»: большая витрина-фон, полупрозрачные
+   колонки, мягкие блики и много слоёв размытия. Колонки становятся картами.
+   ========================================================================== */
+html[data-design="glass"]:root {
+  --line: rgba(255, 255, 255, .58); --muted: #5d6b81; --panel: rgba(255, 255, 255, .42);
+  --surface: rgba(255, 255, 255, .68); --hover: rgba(255, 255, 255, .45); --blue: #5969ff;
+  --text: #1f2737; --accent-soft: rgba(89, 105, 255, .13); --accent-soft2: rgba(89, 105, 255, .2);
+  --accent-line: rgba(89, 105, 255, .34); --accent-ink: #3446c9; --accent-dark: #8f9cff;
+  accent-color: #5969ff;
+}
+html[data-design="glass"] body {
+  color: #1f2737;
+  background:
+    radial-gradient(60% 80% at 5% 4%, #c5d5ff 0%, rgba(197, 213, 255, 0) 62%),
+    radial-gradient(50% 66% at 94% 8%, #f2cbff 0%, rgba(242, 203, 255, 0) 60%),
+    radial-gradient(64% 72% at 70% 98%, #b8f3e5 0%, rgba(184, 243, 229, 0) 65%),
+    linear-gradient(140deg, #eef3ff 0%, #f6f1ff 48%, #ecfbf8 100%);
+  background-attachment: fixed;
+}
+html[data-design="glass"] .app-shell {
+  --line: rgba(255, 255, 255, .58); --muted: #5d6b81; --panel: rgba(255, 255, 255, .42);
+  --surface: rgba(255, 255, 255, .68); --hover: rgba(255, 255, 255, .45); --blue: #5969ff;
+  --text: #1f2737; --accent-soft: rgba(89, 105, 255, .13); --accent-soft2: rgba(89, 105, 255, .2);
+  --accent-line: rgba(89, 105, 255, .34); --accent-ink: #3446c9; --accent-dark: #8f9cff;
+  --r-md: 14px; --r-lg: 24px; background: transparent; color: var(--text);
+}
+html[data-design="glass"] .topbar {
+  background: rgba(255, 255, 255, .42); border-bottom: 1px solid rgba(255, 255, 255, .72);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .6); padding: 0 22px; gap: 16px;
+  -webkit-backdrop-filter: blur(26px) saturate(1.4); backdrop-filter: blur(26px) saturate(1.4);
+}
+html[data-design="glass"] .brand { font-size: 17px; font-weight: 750; letter-spacing: -.035em; }
+html[data-design="glass"] .account-switch { border: 1px solid rgba(255, 255, 255, .65); border-radius: 15px; padding: 5px 11px; background: rgba(255, 255, 255, .25); }
+html[data-design="glass"] .account-switch:hover { background: rgba(255, 255, 255, .58); }
+html[data-design="glass"] .account-avatar { width: 35px; height: 35px; border-radius: 12px; background: rgba(255, 255, 255, .72); color: #4054d3; box-shadow: 0 4px 12px -6px rgba(64, 84, 211, .4); }
+html[data-design="glass"] .topbar-actions .icon-button { background: rgba(255, 255, 255, .36); border: 1px solid rgba(255, 255, 255, .54); margin-left: 3px; }
+html[data-design="glass"] .topbar-actions .icon-button:hover { background: rgba(255, 255, 255, .7); }
+html[data-design="glass"] .workspace { padding: 12px; gap: 12px; }
+html[data-design="glass"] .module-rail,
+html[data-design="glass"] .folder-sidebar,
+html[data-design="glass"] .message-column,
+html[data-design="glass"] .reader-pane {
+  background: rgba(255, 255, 255, .52); border: 1px solid rgba(255, 255, 255, .74);
+  border-radius: 24px; overflow: hidden;
+  box-shadow: 0 24px 60px -32px rgba(47, 66, 140, .36), inset 0 1px 0 rgba(255, 255, 255, .85);
+  -webkit-backdrop-filter: blur(30px) saturate(1.45); backdrop-filter: blur(30px) saturate(1.45);
+}
+html[data-design="glass"] .module-rail {
+  padding: 12px 8px; gap: 7px; background: rgba(255, 255, 255, .36); overflow-y: auto; overflow-x: hidden;
+}
+html[data-design="glass"] .module { width: 42px; height: 42px; border-radius: 14px; }
+html[data-design="glass"] .module:hover { background: rgba(255, 255, 255, .55); }
+html[data-design="glass"] .module.active { background: linear-gradient(145deg, #6e86ff, #9c72ff); color: #fff; box-shadow: 0 10px 24px -10px rgba(70, 89, 240, .75), inset 0 1px 0 rgba(255, 255, 255, .35); }
+html[data-design="glass"] .folder-sidebar { padding: 19px 11px 13px; background: rgba(255, 255, 255, .38); }
+html[data-design="glass"] .sidebar-heading { color: #68758d; }
+html[data-design="glass"] .folder-item { border-radius: 13px; }
+html[data-design="glass"] .folder-item:hover { background: rgba(255, 255, 255, .48); }
+html[data-design="glass"] .folder-item.selected {
+  background: rgba(255, 255, 255, .7); color: #2b3ca9;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .9), 0 6px 16px -10px rgba(67, 83, 210, .5);
+}
+html[data-design="glass"] .folder-item.selected .folder-toggle,
+html[data-design="glass"] .folder-item.selected .folder-count { color: #2b3ca9; }
+html[data-design="glass"] .filter-chip { background: rgba(255, 255, 255, .35); color: #5c6980; border-color: rgba(255, 255, 255, .45); }
+html[data-design="glass"] .filter-chip:hover { background: rgba(255, 255, 255, .62); }
+html[data-design="glass"] .filter-chip.active { color: #2f42c4; background: rgba(255, 255, 255, .86); border-color: rgba(255, 255, 255, .95); box-shadow: 0 5px 14px -9px rgba(49, 66, 190, .5); }
+html[data-design="glass"] .search-box { background: rgba(255, 255, 255, .42); border-color: rgba(255, 255, 255, .62); }
+html[data-design="glass"] .search-box:focus-within { background: rgba(255, 255, 255, .78); border-color: rgba(89, 105, 255, .4); }
+html[data-design="glass"] .message-group { background: transparent; }
+html[data-design="glass"] .message-row { border-radius: 18px; }
+html[data-design="glass"] .message-row:hover:not(.selected):not(.checked) { background: rgba(255, 255, 255, .42); }
+html[data-design="glass"] .message-row.selected, html[data-design="glass"] .message-row.unread.selected {
+  background: rgba(255, 255, 255, .67); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .9), 0 8px 20px -14px rgba(60, 79, 170, .45);
+}
+html[data-design="glass"] .message-row.checked { background: rgba(255, 255, 255, .65); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .9); }
+html[data-design="glass"] .message-row .sender-avatar { box-shadow: 0 4px 12px -7px rgba(40, 57, 111, .45); }
+html[data-design="glass"] .reader-pane { background: rgba(255, 255, 255, .62); }
+html[data-design="glass"] .reader-toolbar { border-bottom-color: rgba(255, 255, 255, .6); }
+html[data-design="glass"] .conversation-strip, html[data-design="glass"] .attachment-card { background: rgba(255, 255, 255, .42); border-color: rgba(255, 255, 255, .62); }
+html[data-design="glass"] .reader-actions { border-top-color: rgba(255, 255, 255, .68); }
+html[data-design="glass"] .primary-button { background: linear-gradient(135deg, #6e87ff, #6b63ff); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 12px 24px -13px rgba(67, 90, 255, .8); }
+html[data-design="glass"] .primary-button:hover { background: linear-gradient(135deg, #8397ff, #786cff); filter: none; }
+html[data-design="glass"] .secondary-button { background: rgba(255, 255, 255, .5); border-color: rgba(255, 255, 255, .68); }
+html[data-design="glass"] .modal-backdrop { background: rgba(45, 58, 112, .22); }
+html[data-design="glass"] .compose-modal, html[data-design="glass"] .settings-modal,
+html[data-design="glass"] .confirm-modal, html[data-design="glass"] .ics-modal {
+  background: rgba(255, 255, 255, .78); border-color: rgba(255, 255, 255, .86);
+  -webkit-backdrop-filter: blur(34px) saturate(1.3); backdrop-filter: blur(34px) saturate(1.3);
+}
+html[data-design="glass"] .login-screen {
+  background:
+    radial-gradient(50% 60% at 12% 10%, #bfd3ff 0%, rgba(191, 211, 255, 0) 64%),
+    radial-gradient(45% 55% at 90% 2%, #ecc8ff 0%, rgba(236, 200, 255, 0) 64%),
+    radial-gradient(55% 65% at 75% 96%, #aef5e4 0%, rgba(174, 245, 228, 0) 64%),
+    linear-gradient(145deg, #f1f5ff, #f8f3ff 52%, #f0fcf9);
+}
+html[data-design="glass"] .login-card {
+  background: rgba(255, 255, 255, .54); border: 1px solid rgba(255, 255, 255, .85); border-radius: 30px;
+  box-shadow: 0 35px 100px -40px rgba(50, 71, 168, .55), 0 12px 34px -20px rgba(25, 42, 98, .2), inset 0 1px 0 rgba(255, 255, 255, .9);
+  -webkit-backdrop-filter: blur(32px) saturate(1.4); backdrop-filter: blur(32px) saturate(1.4);
+}
+html[data-design="glass"] .login-brand { color: #3446c9; }
+html[data-design="glass"] .login-card h1 { font-size: 28px; }
+html[data-design="glass"] .login-field input, html[data-design="glass"] .login-field select, html[data-design="glass"] .login-field textarea {
+  background: rgba(255, 255, 255, .58); border-color: rgba(103, 118, 166, .28); border-radius: 14px;
+  box-shadow: inset 0 1px 2px rgba(42, 57, 112, .06);
+}
+html[data-design="glass"] .login-field input:focus {
+  background: rgba(255, 255, 255, .82); border-color: rgba(89, 105, 255, .42);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+html[data-design="glass"] .login-kind { background: rgba(255, 255, 255, .38); border-radius: 15px; }
+html[data-design="glass"] .login-kind button { border-radius: 11px; }
+html[data-design="glass"] .login-kind button.active { background: rgba(255, 255, 255, .84); box-shadow: 0 4px 14px -8px rgba(59, 76, 181, .45); }
+html[data-design="glass"] .login-submit { border-radius: 15px; background: linear-gradient(135deg, #6e87ff, #6b63ff); box-shadow: 0 16px 32px -16px rgba(67, 90, 255, .8); }
+html[data-design="glass"] .login-note { color: #65748b; }
+
+/* ==========================================================================
+   Graphite — тёмный рабочий инструмент: графит, тонкие линии и мятный акцент.
+   Включается вместе с темой (или как самостоятельный тёмный вариант).
+   ========================================================================== */
+html[data-design="graphite"]:root,
+html[data-design="graphite"] .app-shell {
+  --line: #202c3a; --muted: #8493a8; --panel: #101722; --surface: #0f1621; --hover: #182333;
+  --blue: #62e6c2; --text: #e8f0fa; --accent-soft: #122e2b; --accent-soft2: #1b3d38;
+  --accent-line: #2f6b60; --accent-ink: #b9ffed; --accent-dark: #8bf5dc; accent-color: #62e6c2;
+  --e-1: 0 1px 2px rgba(0, 0, 0, .4); --e-2: 0 10px 28px -12px rgba(0, 0, 0, .6);
+  --e-3: 0 30px 90px -28px rgba(0, 0, 0, .8);
+}
+html[data-design="graphite"] body { background: #080c13; color: #e8f0fa; }
+html[data-design="graphite"] .app-shell { background: #0c121b; color: #e8f0fa; }
+html[data-design="graphite"] .topbar {
+  background: #0a1018; border-bottom: 1px solid var(--line); box-shadow: none; height: 58px; flex-basis: 58px;
+}
+html[data-design="graphite"] .brand {
+  font-size: 13px; font-weight: 650; letter-spacing: .085em; text-transform: uppercase; color: #d9f9f0;
+}
+html[data-design="graphite"] .brand-logo { filter: saturate(.75) brightness(1.08); }
+html[data-design="graphite"] .account-switch { border: 1px solid var(--line); border-radius: 10px; padding: 5px 10px; }
+html[data-design="graphite"] .account-avatar { width: 33px; height: 33px; border-radius: 9px; background: #15263a; color: #a8ecde; box-shadow: none; }
+html[data-design="graphite"] .account-switch small { color: #75869c; }
+html[data-design="graphite"] .topbar-actions .icon-button { border-radius: 10px; color: #8da0b6; }
+html[data-design="graphite"] .topbar-actions .icon-button:hover { background: #172435; color: #c7fff2; }
+html[data-design="graphite"] .primary-button {
+  background: var(--blue); color: #06140f; border-radius: 10px;
+  box-shadow: 0 10px 26px -16px rgba(98, 230, 194, .75), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+html[data-design="graphite"] .primary-button:hover { background: #8bf5dc; color: #06140f; }
+html[data-design="graphite"] .secondary-button { border-radius: 10px; background: #121d2c; border-color: #26364a; box-shadow: none; }
+html[data-design="graphite"] .module-rail { background: #0a1018; padding: 12px 9px; gap: 8px; }
+html[data-design="graphite"] .module { width: 40px; height: 40px; border-radius: 11px; color: #7d8fa6; }
+html[data-design="graphite"] .module:hover { background: #172435; color: #b9ffed; }
+html[data-design="graphite"] .module.active {
+  background: var(--blue); color: #06130f; box-shadow: 0 0 26px -6px rgba(98, 230, 194, .55); border-radius: 11px;
+}
+html[data-design="graphite"] .rail-badge { background: #ff7b72; border-color: #0a1018; color: #091018; }
+html[data-design="graphite"] .folder-sidebar { background: #0c131d; padding: 18px 10px 12px; }
+html[data-design="graphite"] .sidebar-heading { color: #6e8198; font-size: 10px; letter-spacing: .12em; }
+html[data-design="graphite"] .folder-item { padding: 9px 10px; border-radius: 9px; }
+html[data-design="graphite"] .folder-item:hover { background: #162334; }
+html[data-design="graphite"] .folder-item.selected {
+  background: #122c2b; color: #b9ffed; border-radius: 8px;
+  box-shadow: inset 2px 0 0 var(--blue), inset 0 0 0 1px rgba(98, 230, 194, .18);
+}
+html[data-design="graphite"] .folder-item.selected .folder-toggle,
+html[data-design="graphite"] .folder-item.selected .folder-count { color: #b9ffed; }
+html[data-design="graphite"] .folder-count { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 10.5px; }
+html[data-design="graphite"] .message-column { background: #0f1621; }
+html[data-design="graphite"] .list-toolbar { padding: 13px 11px 9px; }
+html[data-design="graphite"] .search-box { background: #0a111a; border-color: #1d2a39; border-radius: 10px; }
+html[data-design="graphite"] .search-box:focus-within { border-color: #3a7b70; background: #0e1722; box-shadow: 0 0 0 3px rgba(98, 230, 194, .08); }
+html[data-design="graphite"] .search-box kbd { border-color: #26364a; color: #61768e; }
+html[data-design="graphite"] .filter-chip { background: #0b121c; border-color: #1d2a39; color: #8595a9; border-radius: 8px; }
+html[data-design="graphite"] .filter-chip:hover { background: #172435; }
+html[data-design="graphite"] .filter-chip.active { background: #122e2b; color: #a9ffed; border-color: #2f6b60; }
+html[data-design="graphite"] .message-list { padding: 0 7px 10px; }
+html[data-design="graphite"] .message-list-header {
+  padding: 13px 8px 8px; color: #62768e; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 9.5px; letter-spacing: .11em;
+}
+html[data-design="graphite"] .message-group {
+  margin: 5px 0 2px; padding: 7px 7px 5px; border-radius: 8px; background: #0f1621; color: #70839a;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 10px; letter-spacing: .08em;
+  text-transform: uppercase;
+}
+html[data-design="graphite"] .message-row {
+  width: 100%; margin: 2px 0; padding: 12px 11px; gap: 10px; border: 0; border-radius: 11px; background: transparent;
+}
+html[data-design="graphite"][data-density="compact"] .message-list { padding: 0 5px 8px; }
+html[data-design="graphite"][data-density="compact"] .message-row { margin: 1px 0; padding: 7px 10px; gap: 9px; border-radius: 9px; }
+html[data-design="graphite"][data-density="compact"] .message-row .sender-avatar { width: 28px; height: 28px; font-size: 10px; }
+html[data-design="graphite"] .message-row:hover:not(.selected):not(.checked) { background: #162131; }
+html[data-design="graphite"] .message-row.selected,
+html[data-design="graphite"] .message-row.unread.selected {
+  background: #112a28; box-shadow: inset 0 0 0 1px #275046;
+}
+html[data-design="graphite"] .message-row.checked { background: #182a34; box-shadow: inset 0 0 0 1px #31525a; }
+html[data-design="graphite"] .message-row .sender-avatar { width: 34px; height: 34px; border-radius: 9px; }
+html[data-design="graphite"] .message-row .sender-name { color: #dfe9f5; font-size: 12.5px; }
+html[data-design="graphite"] .message-row .message-subject { color: #d0deed; font-size: 12.5px; }
+html[data-design="graphite"] .message-preview, html[data-design="graphite"] .message-snippet { color: #7e90a5; font-size: 11.5px; }
+html[data-design="graphite"] .message-row .message-topline time { color: #6f8298; font-family: ui-monospace, monospace; font-size: 10px; }
+html[data-design="graphite"] .message-row.checked .sender-avatar::after { background: var(--blue); color: #06130f; border-radius: 9px; }
+html[data-design="graphite"] .reader-pane { background: #0f1621; }
+html[data-design="graphite"] .reader-toolbar { border-bottom: 1px solid var(--line); background: #0c131d; }
+html[data-design="graphite"] .reader-title-row h1 { font-size: 22px; font-weight: 600; color: #edf6ff; letter-spacing: -.02em; }
+html[data-design="graphite"] .conversation-strip { background: #101b28; border-color: #1f2d3d; border-radius: 10px; }
+html[data-design="graphite"] .attachment-card { background: #121c29; border-color: #203041; border-radius: 10px; }
+html[data-design="graphite"] .message-body { color: #d0deed; font-size: 13px; line-height: 1.78; }
+html[data-design="graphite"] .reader-actions { border-top-color: var(--line); }
+html[data-design="graphite"] .compose-modal, html[data-design="graphite"] .settings-modal,
+html[data-design="graphite"] .confirm-modal, html[data-design="graphite"] .ics-modal {
+  background: #101823; border-color: #243348; border-radius: 16px; box-shadow: 0 34px 100px -28px rgba(0, 0, 0, .85);
+}
+html[data-design="graphite"] .theme-dark .modal-backdrop { background: rgba(1, 5, 11, .72); }
+html[data-design="graphite"] .login-screen {
+  background:
+    radial-gradient(800px 560px at 12% 0%, #16363b 0%, rgba(22, 54, 59, 0) 62%),
+    radial-gradient(800px 600px at 96% 100%, #1d2e53 0%, rgba(29, 46, 83, 0) 64%),
+    #080d14;
+}
+html[data-design="graphite"] .login-card { background: #0f1621; border: 1px solid #1d2c3e; border-radius: 16px; color: #e8f0fa; box-shadow: 0 30px 100px -36px rgba(0, 0, 0, .9); }
+html[data-design="graphite"] .login-brand { color: #b9ffed; }
+html[data-design="graphite"] .login-card h1 { color: #edf6ff; }
+html[data-design="graphite"] .login-hint { color: #8493a8; }
+html[data-design="graphite"] .login-field span { color: #8798ac; }
+html[data-design="graphite"] .login-field input, html[data-design="graphite"] .login-field select, html[data-design="graphite"] .login-field textarea {
+  background: #0a1018; border-color: #223145; color: #e8f0fa; border-radius: 10px;
+}
+html[data-design="graphite"] .login-field input:focus { background: #0d1520; border-color: #3f8d7d; box-shadow: 0 0 0 3px rgba(98, 230, 194, .1); }
+html[data-design="graphite"] .login-kind { background: #0a1018; border-radius: 11px; }
+html[data-design="graphite"] .login-kind button { color: #8798ac; border-radius: 8px; }
+html[data-design="graphite"] .login-kind button.active { background: #18283a; color: #b9ffed; box-shadow: none; }
+html[data-design="graphite"] .login-submit { border-radius: 10px; background: var(--blue); color: #06140f; box-shadow: 0 14px 28px -16px rgba(98, 230, 194, .6); }
+html[data-design="graphite"] .login-note { color: #6f8196; }
