@@ -90,25 +90,6 @@ fn iso_duration(d: &str) -> i64 {
     total
 }
 
-#[cfg(test)]
-mod free_busy_tests {
-    use super::*;
-
-    #[test]
-    pub(crate) fn busy_periods_are_parsed_and_clipped() {
-        let xml = "<?xml version=\"1.0\"?><cal:schedule-response xmlns:d=\"DAV:\" xmlns:cal=\"urn:ietf:params:xml:ns:caldav\"><cal:response><cal:recipient><d:href>mailto:a@b.ru</d:href></cal:recipient><cal:request-status>2.0;Success</cal:request-status><cal:calendar-data>BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nBEGIN:VFREEBUSY\r\nFREEBUSY:20261112T090000Z/20261112T100000Z,20261112T130000Z/PT1H30M\r\nFREEBUSY;FBTYPE=BUSY-TENTATIVE:20261113T07\r\n 0000Z/20261113T080000Z\r\nFREEBUSY;FBTYPE=FREE:20261113T090000Z/20261113T100000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n</cal:calendar-data></cal:response></cal:schedule-response>";
-        let from = chrono::NaiveDate::from_ymd_opt(2026, 11, 12).unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
-        let slots = parse_free_busy(xml, from, from + 7 * 86400).unwrap();
-        assert_eq!(slots.len(), 3, "{slots:?}");
-        assert_eq!(slots[0].end - slots[0].start, 3600);
-        assert_eq!(slots[1].end - slots[1].start, 5400);
-        assert_eq!(slots[2].kind, "BUSY-TENTATIVE");
-        assert_eq!(slots[2].start, from + 86400 + 7 * 3600);
-        let unknown = xml.replace("2.0;Success", "3.7;Invalid calendar user");
-        assert!(parse_free_busy(&unknown, from, from + 86400).unwrap_err().to_string().contains("не найден"));
-    }
-}
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NcUser {
@@ -210,4 +191,21 @@ pub fn editor_url_allowed(base: &url::Url, u: &url::Url) -> bool {
     !public_suffix && (host == parent || host.ends_with(&format!(".{parent}")))
 }
 
+#[cfg(test)]
+mod free_busy_tests {
+    use super::*;
 
+    #[test]
+    pub(crate) fn busy_periods_are_parsed_and_clipped() {
+        let xml = "<?xml version=\"1.0\"?><cal:schedule-response xmlns:d=\"DAV:\" xmlns:cal=\"urn:ietf:params:xml:ns:caldav\"><cal:response><cal:recipient><d:href>mailto:a@b.ru</d:href></cal:recipient><cal:request-status>2.0;Success</cal:request-status><cal:calendar-data>BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nBEGIN:VFREEBUSY\r\nFREEBUSY:20261112T090000Z/20261112T100000Z,20261112T130000Z/PT1H30M\r\nFREEBUSY;FBTYPE=BUSY-TENTATIVE:20261113T07\r\n 0000Z/20261113T080000Z\r\nFREEBUSY;FBTYPE=FREE:20261113T090000Z/20261113T100000Z\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n</cal:calendar-data></cal:response></cal:schedule-response>";
+        let from = chrono::NaiveDate::from_ymd_opt(2026, 11, 12).unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
+        let slots = parse_free_busy(xml, from, from + 7 * 86400).unwrap();
+        assert_eq!(slots.len(), 3, "{slots:?}");
+        assert_eq!(slots[0].end - slots[0].start, 3600);
+        assert_eq!(slots[1].end - slots[1].start, 5400);
+        assert_eq!(slots[2].kind, "BUSY-TENTATIVE");
+        assert_eq!(slots[2].start, from + 86400 + 7 * 3600);
+        let unknown = xml.replace("2.0;Success", "3.7;Invalid calendar user");
+        assert!(parse_free_busy(&unknown, from, from + 86400).unwrap_err().to_string().contains("не найден"));
+    }
+}
