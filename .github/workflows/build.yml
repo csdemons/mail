@@ -57,8 +57,12 @@ jobs:
         timeout-minutes: 15
         run: |
           command -v cargo-audit >/dev/null || cargo install cargo-audit --locked
-          (cd src-tauri && cargo audit)
-          (cd legacy && cargo audit)
+          # RUSTSEC-2026-0724: zbus 4.4.0 остаётся только в необязательной
+          # secret-service у keyring 3 (она не включена: используется
+          # sync-secret-service через dbus). Активный zbus обновлён до 5.19.1.
+          # Исключение убрать после обновления keyring, который снимет secret-service 4.
+          (cd src-tauri && cargo audit --ignore RUSTSEC-2026-0724)
+          (cd legacy && cargo audit --ignore RUSTSEC-2026-0724)
       - name: cargo clippy
         working-directory: src-tauri
         # Замечания — ещё и аннотациями: их видно в API без загрузки полного журнала.
