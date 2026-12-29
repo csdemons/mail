@@ -54,10 +54,10 @@ jobs:
           mkdir -p "$out"
           cp tools/rustls-probe/target/release/rustls-probe "$out/rustls-probe"
           cp src-tauri/certs/extra-ca.pem "$out/extra-ca.pem"
-          cp "tools/rustls-probe/package/Проверить-связь.command" "$out/"
+          cp "tools/rustls-probe/package/run-probe.command" "$out/"
           cp tools/rustls-probe/package/README.txt "$out/README.txt"
-          chmod +x "$out/rustls-probe" "$out/Проверить-связь.command"
-          perl -pi -e 's/\r\n/\n/g' "$out/Проверить-связь.command"
+          chmod +x "$out/rustls-probe" "$out/run-probe.command"
+          perl -pi -e 's/\r\n/\n/g' "$out/run-probe.command"
           codesign --force --sign - "$out/rustls-probe" || true
           file "$out/rustls-probe"
           (cd "$RUNNER_TEMP" && zip -r "$GITHUB_WORKSPACE/rustls-probe-macos.zip" rustls-probe-macos)
