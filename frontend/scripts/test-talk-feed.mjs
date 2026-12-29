@@ -48,3 +48,58 @@ test('граница непрочитанного: первое входящее
   assert.equal(m.unreadAnchorOf(list, 0), null, 'без отметки не показываем «новые»')
   assert.equal(m.unreadAnchorOf(list, 2), 3, 'системные сообщения пропускаются')
 })
+
+const pagingSource = await readFile(new URL('../src/talkPaging.ts', import.meta.url), 'utf8')
+const pagingCode = ts.transpileModule(pagingSource, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+  fileName: 'talkPaging.ts',
+}).outputText
+const { addOlder, collectOlder, TalkPaging } =
+  await import(`data:text/javascript;base64,${Buffer.from(pagingCode).toString('base64')}`)
+
+for (const target of [null, 10]) {
+  test(`запоздавшая история отменяется при смене беседы, цель ${target ?? 'одна страница'}`, async () => {
+    const paging = new TalkPaging()
+    let finish, calls = 0
+    const result = collectOlder(60, target, paging.begin(), () => {
+      calls++
+      return new Promise((resolve) => { finish = resolve })
+    })
+    paging.cancel()
+    assert.equal(paging.begin()(), false)
+    paging.activate()
+    assert.equal(paging.begin()(), true)
+    finish({ messages: [{ id: 50 }], more: true })
+    assert.equal(await result, null)
+    assert.equal(calls, 1)
+  })
+}
+
+test('более поздний переход в той же беседе отменяет прежний', () => {
+  const paging = new TalkPaging()
+  const first = paging.begin()
+  const last = paging.begin()
+  assert.equal(first(), false)
+  assert.equal(last(), true)
+})
+
+test('переход сохраняет новое сообщение и правку, пришедшие во время запроса', async () => {
+  const calls = []
+  const page = await collectOlder(60, 40, () => true, async (id) => {
+    calls.push(id)
+    return { messages: [{ id: id - 10 }, { id, text: 'прежде' }], more: true }
+  })
+  assert.deepEqual(calls, [60, 50])
+  const latest = [{ id: 60, text: 'после правки' }, { id: 61, text: 'новое' }]
+  assert.deepEqual(addOlder(latest, page.rows), [{ id: 40 }, { id: 50 }, ...latest])
+})
+
+test('страница без продвижения не вызывает повторных запросов', async () => {
+  let calls = 0
+  const page = await collectOlder(60, 10, () => true, async () => {
+    calls++
+    return { messages: [{ id: 60 }], more: true }
+  })
+  assert.deepEqual(page, { rows: [], more: false })
+  assert.equal(calls, 1)
+})

@@ -34,6 +34,7 @@ import TalkPinnedBar from './TalkPinnedBar'
 import { canStore, type ChatDelivery } from './chatDelivery'
 import { TalkDelivery } from './TalkDelivery'
 import { chatHistory } from './chatHistory'
+import { useTalkPaging } from './useTalkPaging'
 
 /** Последний выполненный переход из общего поиска. */
 let talkFocusSeen = 0
@@ -89,7 +90,6 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
   const [readUpTo, setReadUpTo] = useState(0)
   // История приходит порциями по 100: более ранние — по кнопке вверху ленты.
   const [hasOlder, setHasOlder] = useState(false)
-  const [olderBusy, setOlderBusy] = useState(false)
   // Панель участников (как в Talk) — открыта или нет, запоминается на этом компьютере.
   const [showPeople, setShowPeople] = useState(() => { try { return localStorage.getItem('atom.talk.people') === '1' } catch { return false } })
   useEffect(() => { try { localStorage.setItem('atom.talk.people', showPeople ? '1' : '0') } catch { /* без хранилища */ } }, [showPeople])
@@ -117,7 +117,6 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
   const [searchQ, setSearchQ] = useState('')
   const [hits, setHits] = useState<TalkSearchHit[] | null>(null)
   const [searchBusy, setSearchBusy] = useState(false)
-  const [flash, setFlash] = useState<number | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   // Показанное в поле «@Имя» → что отправить в Talk («@"id"»).
@@ -142,6 +141,7 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
   useEffect(() => {
     const owner = draftOwner.current
     if (!owner || owner !== token || editing || draft === (drafts.get(owner)?.text ?? '')) return
+    if (!draft && sendingRef.current) return
     const next = { text: draft, mentions: [...mentionMap.current.entries()] }
     if (canStore(rooms?.find((r) => r.token === owner))) model.save(owner, next)
     else drafts.set(owner, next)
@@ -400,8 +400,14 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
       }
       if (here && !drafts.get(room)?.text) { setReplyTo(null); setSilent(false); setThreadTitle(null) }
     } catch (e) {
-      if (!editing && sentDraft && draftOwner.current === room) setDraft((d) => d || sentDraft)
-      setError(errorText(e))
+      if (!editing && sentDraft) {
+        const latest = drafts.get(room)
+        if (latest && latest !== original && latest.text !== sentDraft) model.keepFailed(room, sentDraft)
+        else if (!latest) drafts.set(room, { text: sentDraft, mentions: [] })
+        if (draftOwner.current === room) setDraft((d) => d || sentDraft)
+      }
+      if (draftOwner.current === room) setError(errorText(e))
+      else notify('Проверьте доставку в исходной беседе')
     } finally {
       sendingRef.current = false
       setSending(false)
@@ -445,25 +451,9 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
     requestAnimationFrame(() => inputRef.current?.focus())
   }
 
-  async function loadOlder() {
-    const first = messages[0]
-    const el = listRef.current
-    if (!token || !first || olderBusy) return
-    setOlderBusy(true)
-    stickToBottom.current = false
-    const fromBottom = el ? el.scrollHeight - el.scrollTop : 0
-    try {
-      const chunk = await api.talkHistory(token, first.id)
-      setMessages((list) => merge(list, chunk.messages))
-      setHasOlder(chunk.more && chunk.messages.length > 0)
-      // Лента остаётся на том же месте, ранние сообщения появляются выше.
-      requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - fromBottom })
-    } catch (e) {
-      notify(`Не удалось загрузить ранние сообщения: ${errorText(e)}`)
-    } finally {
-      setOlderBusy(false)
-    }
-  }
+  const { loadOlder, jumpTo, olderBusy, flash } = useTalkPaging({
+    token, messages, listRef, stickToBottom, setMessages, setHasOlder, notify,
+  })
 
   useEffect(() => { setSearchOpen(false); setSearchQ(''); setHits(null) }, [token])
   useEffect(() => {
@@ -510,27 +500,6 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
     if (p.id) void jumpTo(p.id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, loading, messages, focus])
-
-  /** Перейти к сообщению: догрузить историю до него, прокрутить и подсветить. */
-  async function jumpTo(id: number) {
-    if (!token) return
-    stickToBottom.current = false
-    let list = messages
-    for (let i = 0; i < 30 && !list.some((m) => m.id === id) && list.length > 0 && list[0].id > id; i++) {
-      const chunk = await api.talkHistory(token, list[0].id).catch(() => null)
-      if (!chunk || chunk.messages.length === 0) break
-      list = merge(list, chunk.messages)
-      setHasOlder(chunk.more)
-    }
-    setMessages(list)
-    setFlash(id)
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const el = listRef.current?.querySelector(`.talk-msg[data-id="${id}"]`)
-      if (el) el.scrollIntoView({ block: 'center' })
-      else notify('Сообщение не найдено в истории беседы')
-    }))
-    window.setTimeout(() => setFlash((f) => (f === id ? null : f)), 2500)
-  }
 
   /** Готовая запись с микрофона — голосовым сообщением (как в Talk). */
   async function sendVoice(blob: Blob, ext: string) {

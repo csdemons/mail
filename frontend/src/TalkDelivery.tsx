@@ -25,10 +25,11 @@ const title = {
 }
 
 export function TalkDelivery({ model, token, rooms }: { model: ChatDelivery; token: string | null; rooms: TalkRoom[] | null }) {
-  const { items, busy, error } = useSyncExternalStore(model.subscribe, model.snapshot)
+  const { items, busy, error, failed } = useSyncExternalStore(model.subscribe, model.snapshot)
   const here = items.filter((m) => m.token === token)
   const elsewhere = items.filter((m) => m.token !== token)
-  if (!items.length && !error) return null
+  const copies = failed.filter((m) => m.token === token)
+  if (!items.length && !error && !copies.length) return null
   const row = (m: Pending) => (
     <div key={m.id} className="talk-out-row">
       <span>{m.token !== token && <strong>{rooms?.find((r) => r.token === m.token)?.name ?? 'Недоступная беседа'} · </strong>}{m.text}</span>
@@ -48,6 +49,11 @@ export function TalkDelivery({ model, token, rooms }: { model: ChatDelivery; tok
       {error && <span>{error}</span>}
       <button className="text-button" disabled={busy} onClick={() => void model.flush()}>{busy ? 'Синхронизация…' : 'Проверить связь'}</button>
     </div>
+    {copies.map((item, index) => <div key={index} className="talk-out-row">
+      <small>Проверьте доставку · копия до выхода</small>
+      <textarea aria-label="Текст без подтверждения" readOnly value={item.text} onFocus={(e) => e.currentTarget.select()} />
+      <button type="button" className="text-button" onClick={() => model.dismissFailed(item)}>Убрать копию</button>
+    </div>)}
     {here.map(row)}
     {!!elsewhere.length && <details><summary>Другие беседы · {elsewhere.length}</summary>{elsewhere.map(row)}</details>}
   </section>

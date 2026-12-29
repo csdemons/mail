@@ -24,7 +24,7 @@ export class ChatDelivery {
   drafts = new Map<string, Draft>()
   lastRoom: string | null = null
   private listeners = new Set<() => void>()
-  private state = { items: [] as Pending[], error: '', busy: false }
+  private state = { failed: [] as {token: string; text: string}[], items: [] as Pending[], error: '', busy: false }
   private version = 0
   private running = false
   private stopped = true
@@ -61,13 +61,41 @@ export class ChatDelivery {
     return list !== null
   }
 
-  resync() { void this.refresh().then(() => this.wake()).catch((e) => this.patch({ error: message(e) })) }
+  keepFailed(token: string, text: string) {
+    this.patch({ failed: [...this.state.failed, { token, text }] })
+  }
+  dismissFailed(item: {token: string; text: string}) {
+    this.patch({ failed: this.state.failed.filter((x) => x !== item) })
+  }
+
+  private retry?: ReturnType<typeof setTimeout>
+  private attempt = 0
+  private generation = 0
+  resync() {
+    if (this.stopped) return
+    const generation = ++this.generation
+    clearTimeout(this.retry)
+    void this.refresh().then(() => {
+      if (generation !== this.generation) return
+      this.attempt = 0
+      this.patch({ error: '' })
+      this.wake()
+    }).catch((e) => {
+      if (generation !== this.generation || this.stopped) return
+      this.patch({ error: message(e) })
+      // Повторяем только чтение. Не меняем фазы отправки.
+      const ms = [5000, 15000, 30000, 60000][Math.min(this.attempt++, 3)]
+      this.retry = setTimeout(() => this.resync(), ms)
+    })
+  }
 
   start() {
     this.stopped = false
-    void this.refresh().then(() => this.wake()).catch((e) => this.patch({ error: message(e) }))
+    this.resync()
     return () => {
       this.stopped = true
+      this.generation++
+      clearTimeout(this.retry)
       clearTimeout(this.timer)
       for (const token of this.pendingDrafts.keys()) this.saveNow(token)
     }
