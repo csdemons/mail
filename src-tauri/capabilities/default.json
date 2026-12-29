@@ -145,6 +145,7 @@
     "allow-e2e-inline-compose",
     "allow-attachment-data",
     "allow-message-html-remote",
+    "allow-message-source",
     "allow-nc-avatar",
     "allow-totp-status",
     "allow-totp-setup-begin",

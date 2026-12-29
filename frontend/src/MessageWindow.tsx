@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { currentThemeAccount, usePersonalTheme } from './usePersonalTheme'
 import {
-  Archive, CircleAlert, Flag, Forward, Mail, Minus, Plus, Printer, Reply, ReplyAll, Trash2, X,
+  Archive, CircleAlert, FileCode2, Flag, Forward, Mail, Minus, Plus, Printer, Reply, ReplyAll, Trash2, X,
 } from 'lucide-react'
 
 import { api, editNotice, errorText, formatFullDate, NC_MAIL_DIR } from './api'
 import { AttachmentList } from './AttachmentViewer'
 import Composer from './Composer'
 import MessageBody from './MessageBody'
+import MessageSourceDialog from './MessageSourceDialog'
 import { fontStack, getAppearance } from './appearance'
 import AddressLine from './AddressLine'
 import MdnBar from './MdnBar'
@@ -44,6 +45,7 @@ export default function MessageWindow({ scope, folder, uid }: { scope: MailScope
   const [draft, setDraft] = useState<Draft | null>(null)
   const [contacts, setContacts] = useState<Contact[]>([])
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [sourceOpen, setSourceOpen] = useState(false)
   const [ncConnected, setNcConnected] = useState(false)
   const [font, setFont] = useState(() => loadNumber(FONT_KEY, 15))
   const [dark] = useState(() => { try { return localStorage.getItem(THEME_KEY) === 'dark' } catch { return false } })
@@ -157,7 +159,7 @@ export default function MessageWindow({ scope, folder, uid }: { scope: MailScope
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (draft || confirmDelete || document.querySelector('.viewer-backdrop')) return
+      if (draft || confirmDelete || document.querySelector('.viewer-backdrop, .message-source-backdrop')) return
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
       const ctrl = e.ctrlKey || e.metaKey
@@ -192,6 +194,7 @@ export default function MessageWindow({ scope, folder, uid }: { scope: MailScope
         <span className="font-size-label">{font}</span>
         <button className="icon-button soft" aria-label="Крупнее" title="Крупнее (Ctrl +)" onClick={() => setFont((f) => Math.min(28, f + 1))}><Plus size={16} /></button>
         <button className="icon-button soft" aria-label="Печать" title="Печать" onClick={() => window.print()}><Printer size={17} /></button>
+        <button className="icon-button soft" aria-label="Исходник письма" title="Исходник письма: все заголовки и MIME-части" disabled={!detail} onClick={() => setSourceOpen(true)}><FileCode2 size={17} /></button>
       </div>
       {detail ? <div className="reader-content message-window-content">
         <div className="reader-title-row"><h1>{detail.subject || '(без темы)'}</h1></div>
@@ -224,6 +227,7 @@ export default function MessageWindow({ scope, folder, uid }: { scope: MailScope
           </div>
         </div>
       </div>}
+      {sourceOpen && detail && <MessageSourceDialog folder={detail.folder} uid={detail.uid} onClose={() => setSourceOpen(false)} />}
 
       {draft && (
         <Composer

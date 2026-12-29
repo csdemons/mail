@@ -144,6 +144,7 @@ open_compose_window
 e2e_inline_compose
 attachment_data         msg
 message_html_remote     msg
+message_source          msg
 nc_avatar
 totp_status
 totp_setup_begin

@@ -5,6 +5,7 @@ import type { BusySlot, NcProfile, CalendarFile, CalendarImport, ConnectionStatu
   SieveFilter, TalkChunk, TalkFeatures, NcCalendar, TalkEvent, TalkReminderItem, NcAbsence, NcTask, TalkBan, TalkScheduled, TalkThread, TalkThreadTarget, TalkMention, NcUser, TalkRoom, TalkParticipant, TalkSearchHit, TalkPoll, TalkMessage, LinkPreview, LoginResult, MessageDetail, MessagePage,
   MessageSummary, NcSearch, PickedFile, SignatureSet, MailboxSet, Identity, SendResult, Settings, UpdateInfo, InstallResult, AppInfo, ImportSource, JobStatus, AccountEntry, AccountUnread, OtherNewMail, UnifiedInbox, UnifiedRole, SavedView,
 } from './types'
+import type { MessageSource } from './messageSource'
 
 export interface LoginParams {
   host: string
@@ -348,6 +349,8 @@ export const api = {
   diagnostics: (folder: string | null) => invoke<string>('diagnostics', { folder }),
   getMessage: (folder: string, uid: number) =>
     invoke<MessageDetail>('get_message', { folder, uid }),
+  messageSource: (folder: string, uid: number) =>
+    invoke<MessageSource>('message_source', { folder, uid }),
   setFlag: (folder: string, uid: number, flag: 'seen' | 'flagged' | 'important', value: boolean) =>
     invoke<void>('set_flag', { folder, uid, flag, value }),
   saveAttachment: (folder: string, uid: number, index: number) =>

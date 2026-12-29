@@ -151,6 +151,16 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .compose-header > div { display: flex; flex-direction: column; gap: 5px; }
 .compose-header strong { font-size: 15px; }
 .compose-header small { color: var(--muted); font-size: 11px; }
+.message-source-modal { width: min(1040px, 100%); max-height: min(900px, calc(92vh / var(--css-zoom, 1))); }
+.message-source-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.message-source-head > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.message-source-head h2 { margin: 0; font-size: 17px; }
+.message-source-head small { color: var(--muted); font-size: 11px; }
+.message-source-note { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+.message-source-text { flex: none; min-height: 200px; max-height: min(70vh, 720px); margin: 12px 0 0; padding: 12px 14px; overflow: auto; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.message-source-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; }
+.message-source-loading { padding: 30px 4px; color: var(--muted); }
+.message-source-error { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 20px 4px; }
 .compose-field { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); padding: 12px 2px; }
 .compose-field span { width: 48px; color: var(--muted); }
 .compose-field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; }

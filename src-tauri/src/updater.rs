@@ -697,6 +697,7 @@ mod tests {
     fn compares_versions() {
         assert!(is_newer("0.3.10", "0.3.9"));
         assert!(is_newer("v1.0.0", "0.9.99"));
+        assert!(is_newer("1.0.0", "0.51.1"));
         assert!(!is_newer("0.3.6", "0.3.6"));
         assert!(!is_newer("0.3.6", "0.3.6~astra1.7"));
         assert!(is_newer("0.4", "0.3.99"));
