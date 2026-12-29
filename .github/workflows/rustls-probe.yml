@@ -1,0 +1,47 @@
+name: rustls macOS probe
+
+on:
+  push:
+    branches: [probe/rustls-macos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: rustls (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, xcode-27]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with: { toolchain: stable }
+      - name: Версия macOS
+        run: sw_vers
+      - name: Собрать rustls-probe
+        run: cargo build --locked --release --manifest-path tools/rustls-probe/Cargo.toml
+      - name: Проверить rustls
+        run: |
+          set +e
+          bin=tools/rustls-probe/target/release/rustls-probe
+          echo "== next.nrcki.ru:443 — только вшитые корни =="
+          "$bin" --host next.nrcki.ru --port 443 --mode bundled
+          bundled=$?
+          echo "== next.nrcki.ru:443 — системные + вшитые =="
+          "$bin" --host next.nrcki.ru --port 443 --mode all
+          all=$?
+          echo "== github.com:443 — системные корни (контроль) =="
+          "$bin" --host github.com --port 443 --mode system
+          system=$?
+          echo "== rp.nrcki.ru:993 — вшитые корни (необязательно: сеть GitHub может не пускать) =="
+          "$bin" --host rp.nrcki.ru --port 993 --mode bundled
+          rp=$?
+          echo "SUMMARY bundled=$bundled all=$all system=$system rp=$rp"
+          if [ "$bundled" -ne 0 ] || [ "$all" -ne 0 ] || [ "$system" -ne 0 ]; then
+            exit 1
+          fi
