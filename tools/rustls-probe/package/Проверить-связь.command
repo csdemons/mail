@@ -4,6 +4,45 @@
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR" || exit 1
 REPORT="$HOME/Desktop/rustls-probe-report.txt"
+export PATH="$HOME/.cargo/bin:$PATH"
+
+# В архиве с готовым бинарником эта ветка не выполняется. Если бинарника нет,
+# собираем из исходников: при необходимости скрипт поставит Rust в домашнюю папку.
+if [ ! -x "$DIR/rustls-probe" ] && [ -f "$DIR/source/Cargo.toml" ]; then
+    echo "Готовый rustls-probe не найден — собираю из исходников."
+    if ! command -v cargo >/dev/null 2>&1; then
+        echo "Rust не установлен — устанавливаю rustup (в домашнюю папку, без пароля администратора)."
+        if ! command -v curl >/dev/null 2>&1; then
+            echo "ОШИБКА: не найден curl для установки Rust."
+            read -r -p "Нажмите Enter, чтобы закрыть окно..." _
+            exit 1
+        fi
+        if ! curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o "$DIR/rustup-init.sh" ||
+            ! sh "$DIR/rustup-init.sh" -y --profile minimal --default-toolchain stable; then
+            echo "ОШИБКА: не удалось установить Rust. Пришлите текст этого окна."
+            read -r -p "Нажмите Enter, чтобы закрыть окно..." _
+            exit 1
+        fi
+        rm -f "$DIR/rustup-init.sh"
+        export PATH="$HOME/.cargo/bin:$PATH"
+    fi
+    if ! (cd "$DIR/source" && cargo build --locked --release); then
+        echo "ОШИБКА: не удалось собрать тестер. Пришлите текст этого окна."
+        read -r -p "Нажмите Enter, чтобы закрыть окно..." _
+        exit 1
+    fi
+    cp "$DIR/source/target/release/rustls-probe" "$DIR/rustls-probe" || exit 1
+    chmod +x "$DIR/rustls-probe"
+    rm -rf "$DIR/source"
+fi
+if [ ! -x "$DIR/rustls-probe" ]; then
+    echo "ОШИБКА: рядом нет rustls-probe и исходников для сборки."
+    read -r -p "Нажмите Enter, чтобы закрыть окно..." _
+    exit 1
+fi
+if command -v xattr >/dev/null 2>&1; then
+    xattr -d com.apple.quarantine "$DIR/rustls-probe" 2>/dev/null || true
+fi
 
 run_case() {
     local title="$1"
