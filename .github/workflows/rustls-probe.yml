@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26, xcode-27]
+        os: [macos-26, xcode-27]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -45,3 +45,26 @@ jobs:
           if [ "$bundled" -ne 0 ] || [ "$all" -ne 0 ] || [ "$system" -ne 0 ]; then
             exit 1
           fi
+      - name: Собрать rustls-probe-macos.zip
+        if: matrix.os == 'macos-26'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/rustls-probe-macos"
+          rm -rf "$out"
+          mkdir -p "$out"
+          cp tools/rustls-probe/target/release/rustls-probe "$out/rustls-probe"
+          cp src-tauri/certs/extra-ca.pem "$out/extra-ca.pem"
+          cp "tools/rustls-probe/package/Проверить-связь.command" "$out/"
+          cp tools/rustls-probe/package/README.txt "$out/README.txt"
+          chmod +x "$out/rustls-probe" "$out/Проверить-связь.command"
+          perl -pi -e 's/\r\n/\n/g' "$out/Проверить-связь.command"
+          codesign --force --sign - "$out/rustls-probe" || true
+          file "$out/rustls-probe"
+          (cd "$RUNNER_TEMP" && zip -r "$GITHUB_WORKSPACE/rustls-probe-macos.zip" rustls-probe-macos)
+          shasum -a 256 "$GITHUB_WORKSPACE/rustls-probe-macos.zip"
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'macos-26'
+        with:
+          name: rustls-probe-macos
+          path: rustls-probe-macos.zip
+          if-no-files-found: error
