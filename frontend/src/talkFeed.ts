@@ -35,3 +35,19 @@ export function unreadAnchorOf(messages: TalkMessage[], readMark: number): numbe
   const first = messages.find((m) => !m.own && !m.system && m.id > readMark)
   return first ? first.id : null
 }
+
+/** Смещения содержат последний элемент с полной высотой ленты. */
+export function windowRange(offsets: number[], scroll: number, height: number): [number, number] {
+  const count = offsets.length - 1
+  const pad = Math.max(900, height * 1.5)
+  function locate(y: number) {
+    let lo = 0, hi = count
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2)
+      if (offsets[mid + 1] <= y) lo = mid + 1
+      else hi = mid
+    }
+    return lo
+  }
+  return [Math.max(0, Math.min(count - 1, locate(scroll - pad))), Math.min(count, locate(scroll + height + pad) + 1)]
+}

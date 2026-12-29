@@ -9,6 +9,8 @@ export type LocalAction =
   | { kind: 'live'; owner: string; event: import('./talkEvents').EventRequest }
   | import('./talkSelection').ForwardAction
   | { kind: 'rooms' | 'list' | 'flush' }
+  | { kind: 'organizer' }
+  | { kind: 'organize'; token: string; folder: string; marks: number[] }
   | { kind: 'open'; token: string }
   | { kind: 'draft'; token: string; draft: Draft }
   | { kind: 'submit'; token: string; text: string; replyTo: number | null; silent: boolean }
@@ -137,6 +139,24 @@ export class ChatDelivery {
       this.patch({ busy: false })
       this.wake(delay)
     }
+  }
+
+  readonly organizer = new Map<string, [string, number[]]>()
+  readonly positions = new Map<string, number>()
+  private loaded = false
+  persistent = false
+  loadOrganizer = () => this.serial(async () => {
+    if (this.loaded) return
+    const saved = await this.request<Record<string, [string, number[]]> | null>({ kind: 'organizer' })
+    this.persistent = saved != null
+    for (const [key, value] of Object.entries(saved ?? {})) this.organizer.set(key, value)
+    this.loaded = true
+  })
+  organize(token: string, folder: string, marks: number[]) {
+    return this.serial(async () => {
+      if (this.persistent) await this.request({ kind: 'organize', token, folder, marks })
+      this.organizer.set(token, [folder, marks])
+    })
   }
 
   rooms = () => this.request<TalkRoom[] | null>({ kind: 'rooms' })

@@ -103,3 +103,14 @@ test('страница без продвижения не вызывает по�
   assert.deepEqual(page, { rows: [], more: false })
   assert.equal(calls, 1)
 })
+
+test('окно на 10 000 сообщений учитывает разные высоты и обе границы', () => {
+  const offsets = [0]
+  for (let i = 0; i < 10000; i++) offsets.push(offsets[i] + (i % 3 ? 40 : 200))
+  for (const i of [0, 5, 200, 5000, 9999]) {
+    const [a,b] = m.windowRange(offsets, offsets[i], 750)
+    assert.ok(a <= i && i < b)
+    assert.ok(b - a < 100 && a >= 0 && b <= 10000)
+  }
+  assert.deepEqual(m.windowRange([0], 0, 700), [0,0])
+})

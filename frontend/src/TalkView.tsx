@@ -34,6 +34,7 @@ import TalkPinnedBar from './TalkPinnedBar'
 import { canStore, type ChatDelivery } from './chatDelivery'
 import { TalkDelivery } from './TalkDelivery'
 import { chatHistory } from './chatHistory'
+import { useOrganizer } from './TalkOrganizer'
 import { useTalkPaging } from './useTalkPaging'
 
 /** Последний выполненный переход из общего поиска. */
@@ -209,6 +210,19 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
       t && !serverRooms.some((r) => r.token === t) ? serverRooms[0]?.token ?? null : t)
   }, [rooms, serverRooms, focus])
 
+  useLayoutEffect(() => {
+    const el = listRef.current
+    if (!token || !el) return
+    return () => {
+      if (historyFor.current !== token || !el.clientHeight) return
+      if (stickToBottom.current) { model.positions.delete(token); return }
+      const top = el.getBoundingClientRect().top
+      const first = Array.from(el.querySelectorAll<HTMLElement>('.talk-msg[data-id]'))
+        .find((m) => m.getBoundingClientRect().bottom > top)
+      if (first) model.positions.set(token, Number(first.dataset.id))
+    }
+  }, [token, model])
+
   const [syncError, setSyncError] = useState('')
   useEffect(() => {
     if (!token) { draftOwner.current = null; return }
@@ -229,7 +243,9 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
     setFiles((list) => { list.forEach((f) => void api.forgetAttachment(f.id)); return [] })
     setLoading(true)
     historyFor.current = null
-    stickToBottom.current = true
+    const savedPosition = model.positions.get(token)
+    if (!pendingJump.current && savedPosition) pendingJump.current = { token, id: savedPosition }
+    stickToBottom.current = !pendingJump.current?.id
     void chatHistory(model, token, {
       live: () => pollSession.current === session,
       restore: (d) => {
@@ -576,11 +592,13 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
     } catch (e) { notify(`Не удалось: ${errorText(e)}`) }
   }
 
-  const messageMenu = (m: TalkMessage, r: TalkRoom) => messageMenuFor(m, r, {
+  const organizer = useOrganizer(model, rooms, token, jumpTo, notify)
+  const messageMenu = (m: TalkMessage, r: TalkRoom) => [
+    ...organizer.actions(r, m), ...messageMenuFor(m, r, {
     react, setReactFor, setReactFull, setReplyTo, setEditing, inputRef, copyText, setForwarding: batch.forward, toggle: batch.toggle, setCardFrom, pinned, setPinFor, unpin, setRemindFor, person, openFile, saveFile, startEdit, remove,
     quote: editing ? undefined : (text, author) => { const next = quote(text, author) + draft; pendingCaret.current = next.length; setDraft(next); setReplyTo(null); setMentions([]) },
     openThread: features.threads ? (id: number) => { setThreadView(id); setShowMedia(false); setShowPeople(false) } : undefined,
-    translate: features.translation ? (msg: TalkMessage) => setTool({ kind: 'translate', m: msg }) : undefined })
+    translate: features.translation ? (msg: TalkMessage) => setTool({ kind: 'translate', m: msg }) : undefined })]
   const roomMenu = (r: TalkRoom) => roomMenuFor(r, {
     toggleFavorite, manageRoom, setToken, setShowPeople, setSettingsFor, setWallpaperRoom, notify, roomGone, features,
     openTool: (kind, r) => setTool(kind === 'summary' ? { kind, room: r, from: r.lastRead, count: r.unread } : { kind, room: r }) })
@@ -678,9 +696,9 @@ export default function TalkView({ model, onUnread, onNotice, focus, onWrite }: 
   return (
     <div className="module-view talk-view">
       <TalkRoomList {...{
-        query, setQuery, setNewChat, loadRooms, rooms, error: error || (!room ? syncError : ''), visibleRooms, token, setToken, roomMenu, peopleBusy,
+        query, setQuery, setNewChat, loadRooms, rooms, error: error || (!room ? syncError : ''), visibleRooms: visibleRooms.filter(organizer.matches), token, setToken, roomMenu, peopleBusy,
         people, chatWith, peers,
-      }} onNoteToSelf={features.noteToSelf ? () => void openNotes() : undefined} onReminders={features.upcomingReminders ? () => setTool({ kind: 'reminders' }) : undefined} />
+      }} onNoteToSelf={features.noteToSelf ? () => void openNotes() : undefined} onReminders={features.upcomingReminders ? () => setTool({ kind: 'reminders' }) : undefined}>{organizer.panel}</TalkRoomList>
       <Splitter id="talk-rooms" min={220} max={640} label="Ширина списка бесед" />
 
       <main className={`talk-main ${wp ? 'has-wallpaper' : ''}`} data-wallpaper={wpData}>

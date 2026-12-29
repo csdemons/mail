@@ -7,6 +7,7 @@ import type { TalkRoom, NcUser } from './types'
 
 /** Список бесед чата и поиск сотрудников для новой личной беседы. */
 export interface TalkRoomListProps {
+  children?: React.ReactNode
   query: string
   setQuery: React.Dispatch<React.SetStateAction<string>>
   setNewChat: React.Dispatch<React.SetStateAction<boolean>>
@@ -27,7 +28,7 @@ export interface TalkRoomListProps {
   onReminders?: () => void
 }
 
-export default function TalkRoomList({ onNoteToSelf, onReminders, query, setQuery, setNewChat, loadRooms, rooms, error, visibleRooms, token, setToken, roomMenu, peopleBusy, people, chatWith, peers }: TalkRoomListProps) {
+export default function TalkRoomList({ children, onNoteToSelf, onReminders, query, setQuery, setNewChat, loadRooms, rooms, error, visibleRooms, token, setToken, roomMenu, peopleBusy, people, chatWith, peers }: TalkRoomListProps) {
   const [showArchive, setShowArchive] = useState(false)
   // Архивные беседы — отдельной свёрнутой группой внизу; при поиске — вместе со всеми.
   const searching = query.trim().length > 0
@@ -59,6 +60,7 @@ export default function TalkRoomList({ onNoteToSelf, onReminders, query, setQuer
         <button className="icon-button soft" aria-label="Новая беседа" title="Новая беседа" onClick={() => setNewChat(true)}><MessageSquarePlus size={17} /></button>
         <button className="icon-button soft" aria-label="Обновить" onClick={() => void loadRooms()}><RefreshCw size={17} /></button>
       </div>
+      {children}
       <div className="message-list">
         {rooms === null && !error && <SkeletonRows variant="room" count={7} label="Загрузка бесед…" />}
         {active.map(row)}
