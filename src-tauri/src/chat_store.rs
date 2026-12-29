@@ -35,6 +35,8 @@ pub(crate) struct Outgoing {
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Data {
+    #[serde(default)]
+    pub organizer: BTreeMap<String, (String, Vec<i64>)>,
     pub drafts: HashMap<String, Draft>,
     pub items: Vec<Outgoing>,
 }

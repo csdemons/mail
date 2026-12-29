@@ -13,6 +13,8 @@ pub(super) fn identity(c: &nextcloud::NcCreds, uid: &str) -> String {
 pub enum Action {
     Live { owner: String, event: talk_live::Event },
     Forward { target: String, source: Option<talk_forward::Source>, comment: String },
+    Organizer,
+    Organize { token: String, folder: String, marks: Vec<i64> },
     List,
     Rooms,
     Open { token: String },
@@ -130,7 +132,7 @@ pub async fn talk_local(state: State<'_, AppState>, scope: MailScope, chat_id: S
     };
     let Some(st) = storage(&ctx).await else {
         return match action {
-            Action::List | Action::Rooms | Action::Open { .. } => Ok(Value::Null),
+            Action::Organizer | Action::List | Action::Rooms | Action::Open { .. } => Ok(Value::Null),
             _ => Err(AppError::Other("Локальное хранение чата недоступно.".into())),
         };
     };
@@ -139,6 +141,26 @@ pub async fn talk_local(state: State<'_, AppState>, scope: MailScope, chat_id: S
         flush(&ctx, st, id).await?
     } else {
         disk(move || match action {
+            Action::Organizer => st.chat_read(&id, |d| json!(d.organizer)),
+            Action::Organize { token, folder, marks } => {
+                if token.is_empty() || token.len() > 256 || folder.chars().count() > 48
+                    || folder.chars().any(char::is_control) || marks.len() > 100
+                    || marks.iter().any(|m| *m <= 0)
+                    || !st.chat_cache(&id, false, |c| c.allowed(&token))? {
+                    return Err(AppError::Other("Настройки беседы недоступны на устройстве.".into()));
+                }
+                st.chat_edit(&id, |d| {
+                    if folder.is_empty() && marks.is_empty() {
+                        d.organizer.remove(&token);
+                    } else {
+                        d.organizer.insert(token, (folder, marks));
+                    }
+                    if serde_json::to_vec(&d.organizer).map_err(|_| AppError::Other("Ошибка записи".into()))?.len() > 262144 {
+                        return Err(AppError::Other("Слишком много закладок".into()));
+                    }
+                    Ok(Value::Null)
+                })
+            }
             Action::List => st.chat_read(&id, |d| json!({"items": d.items, "drafts": d.drafts.len()})),
             Action::Rooms => st.chat_cache(&id, false, |c| json!(c.rooms)),
             Action::Open { token } => {
