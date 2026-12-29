@@ -68,7 +68,12 @@ pub fn run() {
         .manage(commands::AppState::default())
         .setup(|app| {
             #[cfg(windows)]
-            crate::tls::prepare_windows_roots();
+            {
+                let policy = crate::policy::load();
+                if policy.install_legacy_roots && policy.broken.is_none() {
+                    crate::tls::prepare_windows_roots();
+                }
+            }
             let handle = app.handle().clone();
             host::create_main_window(&handle)?;
             host::enable_spellcheck(&handle);

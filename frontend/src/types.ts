@@ -72,6 +72,8 @@ export interface Folder {
   system: boolean
   selectable: boolean
   hasChildren: boolean
+  uidValidity?: number | null
+  uidNext?: number | null
   total: number
   unseen: number
 }

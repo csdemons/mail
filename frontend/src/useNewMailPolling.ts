@@ -29,6 +29,7 @@ export function useNewMailPolling(opts: {
     if (opts.folders.length) onFirstList.current?.()
   }, [opts.folders])
   useEffect(() => {
+    const versions = new Map<string, Folder>()
     const unseenSeen = new Map<string, number>()
     const cursors = new Map<string, { uidValidity: number | null; lastUid: number }>()
     let stopped = false
@@ -84,18 +85,26 @@ export function useNewMailPolling(opts: {
           if (!f.selectable || skip.has(f.role) || (!exchange && f.id.toUpperCase() === 'INBOX')) continue
           const shared = sharedMailboxOf(list, f) !== null
           if (shared && !prefsRef.current.shared) { unseenSeen.set(f.id, f.unseen); continue }
+          const previous = versions.get(f.id)
           const prev = unseenSeen.get(f.id)
           const known = cursors.get(f.id)
           const isInbox = f.role === 'inbox'
-          if (!isInbox && (prev === undefined || f.unseen <= prev)) {
+          const reset = !!previous?.uidValidity && !!f.uidValidity && previous.uidValidity !== f.uidValidity
+          const hasCursor = !!previous?.uidNext && !!previous.uidValidity && previous.uidValidity === f.uidValidity
+          const changed = !exchange && previous && (hasCursor && f.uidNext
+            ? f.uidNext > previous.uidNext! : f.total > previous.total)
+          if (!isInbox && (reset || prev === undefined || (!changed && f.unseen <= prev))) {
+            versions.set(f.id, f)
+            if (reset) cursors.delete(f.id)
             unseenSeen.set(f.id, f.unseen)
             continue
           }
-          const after = known?.lastUid ?? 0
+          const after = !isInbox && hasCursor ? previous.uidNext! - 1 : known?.lastUid ?? 0
           const growth = prev === undefined ? 0 : Math.max(0, f.unseen - prev)
-          const limit = isInbox ? (known === undefined ? 0 : 5) : (after ? 5 : Math.min(growth, 5))
+          const limit = isInbox ? (known === undefined ? 0 : 5) : (after || changed ? 5 : Math.min(growth, 5))
           try {
-            const r = await api.pollNewMail(f.id, after, limit, known?.uidValidity ?? null)
+            const r = await api.pollNewMail(f.id, after, limit, !isInbox && hasCursor ? previous.uidValidity! : known?.uidValidity ?? null)
+            versions.set(f.id, f)
             if (stopped) return
             const sameValidity = known !== undefined && known.uidValidity === r.uidValidity
             cursors.set(f.id, {

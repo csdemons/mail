@@ -26,6 +26,7 @@ fn version(m: &Mailbox) -> Option<Version> {
 pub(super) struct Counts {
     condstore: Option<bool>,
     enabled: bool,
+    pub(super) cursor: (Option<u32>, Option<u32>),
     values: HashMap<String, (Version, (u32, u32))>,
 }
 
@@ -37,6 +38,7 @@ impl Counts {
     pub(super) async fn get<T>(&mut self, imap: &mut Session<T>, folder: &str, selected: bool)
         -> Result<(u32, u32)>
     where T: AsyncRead + AsyncWrite + Unpin + std::fmt::Debug + Send {
+        self.cursor = (None, None);
         if self.condstore.is_none() {
             self.condstore = Some(match imap.capabilities().await {
                 Ok(caps) => caps.iter().any(|c| matches!(c, async_imap::types::Capability::Atom(v) if v.eq_ignore_ascii_case("CONDSTORE"))),
@@ -54,6 +56,7 @@ impl Counts {
                     if let Some((key, counts)) = cached {
                         if version(&status) == Some(key) {
                             self.values.insert(folder.to_owned(), (key, counts));
+                            self.cursor = (Some(key.validity), Some(key.next));
                             return Ok(counts);
                         }
                     }
@@ -66,6 +69,7 @@ impl Counts {
         // Ключ снимается ДО поиска. Изменение во время поиска заставит пересчитать
         // результат в следующем цикле. Без версии флагов пропускать поиск нельзя.
         let mb = imap.examine(folder).await?;
+        self.cursor = (mb.uid_validity.filter(|v| *v > 0), mb.uid_next.filter(|v| *v > 0));
         let key = version(&mb);
         let counts = match (key, cached) {
             (Some(current), Some((old, counts))) if current == old => counts,

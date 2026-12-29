@@ -12,13 +12,15 @@
 //!   "notificationContent": "full",       // "full" | "sender" | "none" — что видно в уведомлениях ОС
 //!   "exchangeHosts": ["corp.ru"],       // серверы Exchange вне домена почты, которые Autodiscover может предложить
 //!   "internalDomains": ["nrcki.ru"],    // свои домены почты (вместе с поддоменами); пусто — домен своего адреса
-//!   "externalWarning": "smart"          // "smart" | "always" | "off" — предупреждать о внешних получателях
+//!   "externalWarning": "smart",         // "smart" | "always" | "off" — предупреждать о внешних получателях
+//!   "installLegacyRoots": false         // Windows 8/8.1: разрешить импорт встроенных корней в CurrentUser
 //! }
 //! ```
 //! Реестр (HKLM\SOFTWARE\Policies\RRCKI Mail): RemoteImages (REG_SZ), InternalNetworks
 //! (REG_SZ, через запятую), RememberPassword, AllowRememberPassword, ShareLinkDays,
 //! UpdateDisabled (REG_DWORD), UpdateUrl (REG_SZ), NotificationContent (REG_SZ),
 //! InternalDomains (REG_SZ, через запятую), ExternalWarning (REG_SZ).
+//! InstallLegacyRoots — REG_DWORD.
 
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -67,6 +69,7 @@ pub enum ExternalWarning {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Policy {
+    pub install_legacy_roots: bool,
     pub remote_images: RemoteImages,
     pub internal_networks: Vec<String>,
     pub remember_password: Option<bool>,
@@ -202,6 +205,9 @@ pub fn load() -> Policy {
     let mut p: Policy = admin_dir().map(|d| from_file(&d.join("policy.json"))).unwrap_or_default();
     #[cfg(windows)]
     {
+        if let Some(v) = registry::dword("InstallLegacyRoots") {
+            p.install_legacy_roots = v == 1;
+        }
         if let Some(v) = registry::string("RemoteImages") {
             match v.trim().to_ascii_lowercase().as_str() {
                 "direct" => p.remote_images = RemoteImages::Direct,
