@@ -1,4 +1,5 @@
-import { ChevronLeft, SquarePen, Reply, ReplyAll, Forward, SquareKanban, Flag, Archive, FolderInput, Trash2, CircleAlert, CalendarClock, Tag, AlarmClock, Mail, ListFilter, ShieldCheck, ShieldAlert, Printer, ExternalLink, MoreHorizontal, PanelRightClose } from 'lucide-react'
+import { useState } from 'react'
+import { ChevronLeft, SquarePen, Reply, ReplyAll, Forward, SquareKanban, Flag, Archive, FolderInput, Trash2, CircleAlert, CalendarClock, Tag, AlarmClock, Mail, ListFilter, ShieldCheck, ShieldAlert, Printer, ExternalLink, MoreHorizontal, PanelRightClose, FileCode2 } from 'lucide-react'
 import { type MenuItem } from './ContextMenu'
 import { printMessage } from './mailTools'
 import { initials, senderLabel } from './mailLabels'
@@ -7,6 +8,7 @@ import { formatFullDate, NC_MAIL_DIR, api, editNotice, errorText, messageKey } f
 import { AttachmentList } from './AttachmentViewer'
 import MdnBar from './MdnBar'
 import MessageBody from './MessageBody'
+import MessageSourceDialog from './MessageSourceDialog'
 import { fontStack, type Appearance } from './appearance'
 import { SkeletonReader } from './Skeleton'
 import type { MessageSummary, Folder, MessageDetail, NcStatus } from './types'
@@ -52,6 +54,7 @@ export interface ReaderPaneProps {
 }
 
 export default function ReaderPane({ scope, setReaderOpen, selected, currentFolder, detail, continueDraft, openComposer, ncStatus, setTaskFor, toggleFlag, archive, setMovePicker, requestDelete, setPopMenu, dueMenuItems, categoryMenuItems, snoozeMenuItems, setFilterSeed, setShowFilters, markSpam, openInWindow, composeTo, setQuery, openHistory, setNotice, doUnsubscribe, saveAttachment, saveToNextcloud, myAddress, setDetail, patchMessage, appearance, dark, detailLoading, detailError }: ReaderPaneProps) {
+  const [sourceOpen, setSourceOpen] = useState(false)
   return (
     <section className="reader-pane">
       <div className="reader-toolbar">
@@ -77,7 +80,7 @@ export default function ReaderPane({ scope, setReaderOpen, selected, currentFold
           </button>
           <span className="toolbar-sep" />
           {/* Редкие действия — в меню «Ещё»: на панели остаются частые (как в Outlook). */}
-          <button className="icon-button" aria-label="Ещё действия" title="Ещё: важное, срок, категории, отложить, правило, спам, печать…" onClick={(e) => {
+          <button className="icon-button" aria-label="Ещё действия" title="Ещё: важное, срок, категории, отложить, правило, спам, печать, исходник…" onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect()
             const at = { x: Math.max(8, r.right - 260), y: r.bottom + 4 }
             // Пункт с подменю: открыть его на месте этого меню, когда оно закроется.
@@ -95,6 +98,7 @@ export default function ReaderPane({ scope, setReaderOpen, selected, currentFold
                 : { label: 'Это спам', icon: <ShieldAlert size={15} />, onSelect: () => void markSpam([selected], true) },
               { separator: true },
               { label: 'Печать или PDF', icon: <Printer size={15} />, disabled: !detail, onSelect: () => { if (detail) printMessage(detail) } },
+              { label: 'Исходник письма…', icon: <FileCode2 size={15} />, onSelect: () => setSourceOpen(true) },
               { label: 'Открыть в отдельном окне', icon: <ExternalLink size={15} />, onSelect: () => openInWindow(selected) },
             ] })
           }}><MoreHorizontal size={18} /></button>
@@ -136,6 +140,7 @@ export default function ReaderPane({ scope, setReaderOpen, selected, currentFold
           : detailError ? <><strong>Не удалось открыть письмо</strong><span>{detailError}</span></>
           : <><Mail size={42} /><strong>Выберите письмо</strong><span>Выберите сообщение в списке для просмотра.</span></>}
       </div>}
+      {sourceOpen && detail && <MessageSourceDialog folder={detail.folder} uid={detail.uid} onClose={() => setSourceOpen(false)} />}
     </section>
   )
 }

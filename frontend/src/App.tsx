@@ -456,7 +456,7 @@ export default function App({ scope, account, initialNotice, onLogout, onLock, o
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (module !== 'mail' || (draft && !composeMin) || showSettings || showFilters || movePicker || confirmDelete) return
-      if (document.querySelector('.viewer-backdrop')) return
+      if (document.querySelector('.viewer-backdrop, .message-source-backdrop')) return
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
       const ctrl = e.ctrlKey || e.metaKey

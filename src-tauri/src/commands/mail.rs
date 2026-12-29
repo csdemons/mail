@@ -493,6 +493,51 @@ pub async fn get_message(state: State<'_, AppState>, folder: String, uid: u32) -
     }
 }
 
+/// Исходник письма для просмотра заголовков и MIME-структуры.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageSource {
+    pub(crate) text: String,
+    pub(crate) size: usize,
+    pub(crate) truncated: bool,
+}
+
+const MAX_SOURCE_CHARS: usize = 512 * 1024;
+
+fn source_view(raw: &[u8]) -> MessageSource {
+    let all = String::from_utf8_lossy(raw);
+    let truncated = all.chars().count() > MAX_SOURCE_CHARS;
+    MessageSource {
+        text: all.chars().take(MAX_SOURCE_CHARS).collect(),
+        size: raw.len(),
+        truncated,
+    }
+}
+
+/// Исходное письмо целиком: заголовки From/To/Received/… и MIME-части.
+/// Для больших сообщений возвращается начало; размер исходника — в `size`.
+#[tauri::command]
+pub async fn message_source(state: State<'_, AppState>, folder: String, uid: u32) -> Result<MessageSource> {
+    let ctx = state.ctx().await?;
+    if let Some(raw) = local_raw(&ctx, &folder, uid).await {
+        return Ok(source_view(&raw));
+    }
+    let st = local(&ctx).await;
+    let result = with_ctx!(ctx, c => imap::message_raw(c, &folder, uid));
+    match result {
+        Err(e) if e.is_offline() && st.is_some() => Err(AppError::Other(
+            "Нет связи с сервером, а исходник этого письма не сохранён на компьютере — он откроется, когда связь появится.".into(),
+        )),
+        Err(e) => Err(e),
+        Ok(raw) => {
+            if let Some(st) = &st {
+                st.put_raw(&folder, uid, &raw);
+            }
+            Ok(source_view(&raw))
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn set_flag(
     state: State<'_, AppState>,
@@ -724,5 +769,30 @@ mod delete_tests {
         assert!(validate_delete("Trash", Some("Trash"), false).is_err());
         assert!(validate_delete("INBOX", Some(" "), false).is_err());
         assert!(validate_delete("INBOX", Some("Trash"), true).is_err());
+    }
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::{source_view, MAX_SOURCE_CHARS};
+
+    #[test]
+    fn source_view_keeps_headers_and_reports_size() {
+        let raw = "From: sender@example.test\r\nSubject: Test\r\n\r\nBody\r\n".as_bytes();
+        let source = source_view(raw);
+        assert!(!source.truncated);
+        assert_eq!(source.size, raw.len());
+        assert!(source.text.contains("From: sender@example.test"));
+        assert!(source.text.contains("Subject: Test"));
+        assert!(source.text.contains("Body"));
+    }
+
+    #[test]
+    fn source_view_caps_large_source_without_losing_size() {
+        let raw = vec![b'x'; MAX_SOURCE_CHARS + 100];
+        let source = source_view(&raw);
+        assert!(source.truncated);
+        assert_eq!(source.text.chars().count(), MAX_SOURCE_CHARS);
+        assert_eq!(source.size, raw.len());
     }
 }
