@@ -238,3 +238,28 @@ test('push пробуждает проверку один раз, после о�
     assert.deepEqual(calls, ['watch', 'stop'])
   }
 })
+test('После временной ошибки при старте очередь возобновляется',async(t)=>{
+  t.mock.timers.enable({apis:['setTimeout','setInterval']})
+  let reads=0,flushes=0
+  const model=new ChatDelivery('x',async(op)=>{
+    if(op.kind==='list'){if (++reads===1) throw Error('temporary');return {items:flushes?[]:[pending],drafts:0}}
+    if(op.kind==='flush')flushes++
+  })
+  const stop=model.start()
+  try {
+   await setImmediate()
+   for(let i=0;i<60;i++){t.mock.timers.tick(1000);await setImmediate()}
+   assert.equal(flushes,1)
+  } finally {stop()}
+})
+
+test('копия при ошибке не заменяет новый текст и не отправляется', () => {
+  const model = new ChatDelivery('x', async () => assert.fail())
+  model.drafts.set('a', {text:'новое', mentions:[]})
+  model.keepFailed('a', 'старое')
+  assert.equal(model.drafts.get('a').text, 'новое')
+  const [copy] = model.snapshot().failed
+  assert.deepEqual(copy, {token:'a',text:'старое'})
+  model.dismissFailed(copy)
+  assert.equal(model.snapshot().failed.length, 0)
+})
