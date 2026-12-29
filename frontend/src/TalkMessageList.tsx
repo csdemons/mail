@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { useTalkWindow } from './useTalkWindow'
+import { useEffect, useRef, useState } from 'react'
 import { SkeletonChat } from './Skeleton'
 import { repliesLabel, timeOf, isImage, TalkThumb, viewable } from './talkUtils'
 import { openContextMenu, type MenuItem } from './PopupMenu'
@@ -47,6 +48,7 @@ export interface TalkMessageListProps {
 }
 
 export default function TalkMessageList({ selected, toggle, listRef, openThread, stickToBottom, loading, messages, hasOlder, olderBusy, loadOlder, flash, messageMenu, room, person, notify, openFile, saveFile, react, readMark, setReactFor, reactFor, setReplyTo, setEditing, inputRef, setCardFrom, startEdit, remove, reactFull, setReactFull }: TalkMessageListProps) {
+  const { from, to, above, below } = useTalkWindow(messages, room.token, flash, listRef, stickToBottom)
   const [atBottom, setAtBottom] = useState(true)
   // Границу непрочитанного фиксируем один раз при открытии беседы: иначе она
   // «уезжает» вслед за отметкой прочтения, пока пользователь читает.
@@ -66,23 +68,25 @@ export default function TalkMessageList({ selected, toggle, listRef, openThread,
 
   function toBottom() {
     stickToBottom.current = true
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: messages.length > 150 ? 'auto' : 'smooth' })
   }
 
   return (
     <div className="talk-feed">
-    <div className="talk-messages" ref={listRef}
+    <div className="talk-messages" ref={listRef} style={{ overflowAnchor: 'none' }}
       onScroll={(e) => { const el = e.currentTarget; const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80; stickToBottom.current = near; setAtBottom(near) }}>
       {loading && messages.length === 0 && <SkeletonChat />}
       {hasOlder && !loading && <button className="text-button talk-older" disabled={olderBusy} onClick={() => void loadOlder()}>{olderBusy ? 'Загрузка…' : 'Показать более ранние сообщения'}</button>}
-      {messages.map((m, i) => {
+      {above > 0 && <div aria-hidden="true" style={{ flex: 'none', height: above - 10 }} />}
+      {messages.slice(from, to).map((m, local) => {
+        const i = local + from
         const checked = selected.some((s) => s.id === m.id)
         const prev = messages[i - 1]
         const showDate = !prev || dayKey(prev.timestamp) !== dayKey(m.timestamp)
         const grouped = Boolean(prev) && shouldGroup(prev, m)
         const showUnread = unreadAnchor === m.id
         return (
-          <Fragment key={m.id}>
+          <div key={m.id} data-row={m.id} style={{display:'flex',flexDirection:'column',flex:'none',gap:10}}>
             {showDate && <div className="talk-day">{dayLabel(m.timestamp)}</div>}
             {showUnread && <div className="talk-new-sep" role="separator">Новые сообщения</div>}
             {m.system ? (
@@ -162,9 +166,10 @@ export default function TalkMessageList({ selected, toggle, listRef, openThread,
                 </div>
               </div>
             )}
-          </Fragment>
+          </div>
         )
       })}
+      {below > 0 && <div aria-hidden="true" style={{ flex: 'none', height: below - 10 }} />}
       {!loading && messages.length === 0 && <div className="empty-state"><MessageCircle size={30} /><strong>Сообщений пока нет</strong></div>}
     </div>
       {!atBottom && (
