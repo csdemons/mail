@@ -323,3 +323,12 @@ test('Exchange получает фактическое имя из списка 
   await h.clock.advance(3000)
   assert.deepEqual(h.calls, [[1003000, 'LIST'], [1003000, 'EWS-Inbox', 0, 0, null]])
 })
+
+test('папка правил получает письмо при прежнем UNSEEN и общем количестве',async(t)=>{
+  const rule = {...primary,id:'Rules',role:'other',unseen:2,total:10,uidValidity:8,uidNext:25}
+  const h=mailHook(t,{folders:[primary,rule],list:()=>[primary,{...rule,uidNext:26}],
+    poll:(id)=>id==='Rules'?{items:[{uid:25}],lastUid:25,uidValidity:8}:empty})
+  await h.clock.advance(123000)
+  assert.deepEqual(h.calls.filter(c=>c[1]==='Rules'),[[1063000,'Rules',24,5,8]])
+  assert.equal(h.notices.length,1)
+})

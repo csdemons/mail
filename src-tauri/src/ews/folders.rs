@@ -89,6 +89,8 @@ fn build_folders(raw: &[RawFolder], roles: &HashMap<String, FolderRole>, root: &
                 has_children: r.6 > 0,
                 total: r.4,
                 unseen: r.5,
+                uid_validity: None,
+                uid_next: None,
             },
             EwsFolder { path: id, id: r.0.clone(), role },
         ));
@@ -109,6 +111,8 @@ fn node_folder(path: &str, name: &str, depth: usize) -> Folder {
         has_children: true,
         total: 0,
         unseen: 0,
+        uid_validity: None,
+        uid_next: None,
     }
 }
 impl EwsSession {

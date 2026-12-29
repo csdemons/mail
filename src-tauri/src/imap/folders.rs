@@ -39,6 +39,10 @@ pub struct Folder {
     pub has_children: bool,
     pub total: u32,
     pub unseen: u32,
+    #[serde(default)]
+    pub uid_validity: Option<u32>,
+    #[serde(default)]
+    pub uid_next: Option<u32>,
 }
 
 pub(crate) fn role_by_name(leaf: &str) -> FolderRole {
@@ -162,6 +166,8 @@ pub fn build_folder_tree(raw: Vec<RawFolder>) -> Vec<Folder> {
                 has_children: false,
                 total: 0,
                 unseen: 0,
+                uid_validity: None,
+                uid_next: None,
             },
         );
     }
@@ -232,6 +238,7 @@ pub(crate) async fn update_counts(conn: &mut Connection, folder: &mut Folder) ->
         Ok((total, unseen)) => {
             folder.total = total;
             folder.unseen = unseen;
+            (folder.uid_validity, folder.uid_next) = conn.counts.cursor;
         }
         Err(async_imap::error::Error::No(_) | async_imap::error::Error::Bad(_)) => {}
         Err(e) => return Err(e.into()),

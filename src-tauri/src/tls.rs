@@ -110,7 +110,7 @@ pub fn prepare_windows_roots() {
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 
-    let before_10 = unsafe {
+    let legacy_windows = unsafe {
         let ntdll: Vec<u16> = "ntdll.dll\0".encode_utf16().collect();
         let handle = GetModuleHandleW(ntdll.as_ptr());
         if handle.is_null() {
@@ -120,9 +120,9 @@ pub fn prepare_windows_roots() {
         let f: unsafe extern "system" fn(*mut OSVERSIONINFOW) -> i32 = std::mem::transmute(ver);
         let mut info: OSVERSIONINFOW = std::mem::zeroed();
         info.dwOSVersionInfoSize = std::mem::size_of::<OSVERSIONINFOW>() as u32;
-        f(&mut info) == 0 && info.dwMajorVersion < 10
+        f(&mut info) == 0 && info.dwMajorVersion == 6 && matches!(info.dwMinorVersion, 2 | 3)
     };
-    if !before_10 {
+    if !legacy_windows {
         return;
     }
     let mut added = 0usize;

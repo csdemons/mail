@@ -61,6 +61,15 @@ jobs:
           # secret-service у keyring 3 (она не включена: используется
           # sync-secret-service через dbus). Активный zbus обновлён до 5.19.1.
           # Исключение убрать после обновления keyring, который снимет secret-service 4.
+          # Исключение допустимо лишь для неактивной зависимости.
+          set -euo pipefail
+          for project in src-tauri legacy; do
+            cargo tree --locked --manifest-path "$project/Cargo.toml" --target all --edges normal,build,dev --prefix none --format '{p}' > "$RUNNER_TEMP/$project.tree"
+            if grep -Eq '^zbus v4\.4\.0([[:space:]]|$)' "$RUNNER_TEMP/$project.tree"; then
+              echo "::error::Активный zbus 4.4.0 в $project. Исключение RustSec запрещено."
+              exit 1
+            fi
+          done
           (cd src-tauri && cargo audit --ignore RUSTSEC-2026-0724)
           (cd legacy && cargo audit --ignore RUSTSEC-2026-0724)
       - name: cargo clippy
