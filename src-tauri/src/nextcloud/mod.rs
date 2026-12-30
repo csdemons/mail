@@ -184,10 +184,14 @@ mod tests {
             "owner": {"uid": "yushkov_do", "displayname": "Юшков"}, "commentsUnread": 2
         }));
         assert_eq!((c.id, c.stack_id, c.done), (12, 3, false));
+        assert_eq!(c.color, None);
         assert_eq!(c.assigned, vec![DeckUser { uid: "ivanov".into(), name: "Иванов".into() }]);
         assert_eq!(c.labels[0].title, "Срочно");
+        let colored = parse_card(&json!({"id": 2, "color": "#A1b2C3"}));
+        assert_eq!(colored.color.as_deref(), Some("a1b2c3"));
+        let invalid = parse_card(&json!({"id": 3, "color": "not-a-color"}));
+        assert_eq!(invalid.color, None);
         let done = parse_card(&json!({"id": 1, "done": "2026-10-27T10:00:00+00:00", "owner": "u"}));
         assert!(done.done && done.owner == "u");
     }
 }
-

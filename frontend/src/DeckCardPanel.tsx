@@ -10,7 +10,7 @@ import TalkText from './TalkText'
 import type { DeckActivity, DeckAttachment, DeckBoard, DeckBoardDetails, DeckCard, DeckComment, DeckLabel, DeckStack, DeckUser } from './types'
 import { SkeletonRows } from './Skeleton'
 import { blockedBy, joinLinks, splitLinks, wouldCycle, type BoardLinks, type CardLinks } from './deckLinks'
-import { type ChainActions, dateInputValue } from './deckUtils'
+import { BOARD_COLORS, type ChainActions, dateInputValue, normalizeDeckColor } from './deckUtils'
 
 /** Описание карточки с оформлением Markdown (заголовки, списки, жирный, ссылки, код);
  *  строки-подзадачи «- [ ] …» показываются отдельно, списком с галочками. */
@@ -60,6 +60,7 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
   const [description, setDescription] = useState(card.description)
   const [due, setDue] = useState(dateInputValue(card.duedate))
   const [done, setDone] = useState(card.done)
+  const [color, setColor] = useState<string | null>(normalizeDeckColor(card.color))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [details, setDetails] = useState<DeckBoardDetails | null>(null)
@@ -141,7 +142,7 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
     setBusy(true)
     setError('')
     try {
-      await api.deckUpdateCard(board.id, card.stackId, card.id, title, description, dueIso(), done)
+      await api.deckUpdateCard(board.id, card.stackId, card.id, title, description, dueIso(), done, color)
       await onChanged('Карточка сохранена.')
     } catch (e) {
       setError(errorText(e))
@@ -155,7 +156,7 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
     const prev = description
     setDescription(next)
     try {
-      await api.deckUpdateCard(board.id, card.stackId, card.id, title, next, dueIso(), done)
+      await api.deckUpdateCard(board.id, card.stackId, card.id, title, next, dueIso(), done, color)
       await onRefresh()
     } catch (e) {
       setDescription(prev)
@@ -190,7 +191,7 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
     setLinkBusy(true)
     try {
       const { body: b, links: l } = splitLinks(other.description)
-      await api.deckUpdateCard(board.id, other.stackId, other.id, other.title, joinLinks(b, change(l), base), other.duedate, other.done)
+      await api.deckUpdateCard(board.id, other.stackId, other.id, other.title, joinLinks(b, change(l), base), other.duedate, other.done, other.color)
       await onChanged(done)
     } catch (e) {
       setError(errorText(e))
@@ -437,6 +438,21 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
         </label>
         <div className="login-field"><span>Срок</span><DateField label="Срок карточки" value={due} disabled={ro} onChange={setDue} /></div>
         <label className="login-remember deck-done"><input type="checkbox" checked={done} disabled={ro} onChange={(e) => setDone(e.target.checked)} /><span>Выполнено</span></label>
+      </div>
+      <div className="deck-people-row deck-color-row">
+        <span className="muted">Цвет карточки</span>
+        <div className="deck-color-options" role="radiogroup" aria-label="Цвет карточки">
+          <button type="button" role="radio" aria-checked={color === null} disabled={ro}
+            className={`deck-color-none ${color === null ? 'selected' : ''}`} onClick={() => setColor(null)}>Без цвета</button>
+          {BOARD_COLORS.map((c) => (
+            <button key={c} type="button" role="radio" aria-checked={color === c} aria-label={`Цвет #${c}`} title={`#${c}`}
+              disabled={ro} className={`deck-color-option ${color === c ? 'selected' : ''}`} style={{ background: `#${c}` }} onClick={() => setColor(c)} />
+          ))}
+          <label className={`deck-color-custom ${ro ? 'disabled' : ''}`} title="Выбрать другой цвет">
+            <input type="color" aria-label="Другой цвет карточки" value={`#${color ?? '0082c9'}`} disabled={ro}
+              onChange={(e) => setColor(normalizeDeckColor(e.target.value))} />
+          </label>
+        </div>
       </div>
       <div className="deck-people-row">
         <span className="muted">Исполнители</span>

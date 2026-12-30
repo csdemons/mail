@@ -8,7 +8,7 @@ import type { DeckBoard, DeckBoardDetails, DeckCard, DeckLabel, DeckStack, DeckU
 import { SkeletonRows } from './Skeleton'
 import { openContextMenu, type MenuItem } from './PopupMenu'
 import { blockedBy, boardLinks, nestInColumn, projectOf, related } from './deckLinks'
-import { BOARD_COLORS, type CardFilter, type ChainActions, DECK_SCALES, FILTER_KEY, FOLDED_KEY, GROUPS_KEY, LAST_BOARD_KEY, NO_FILTER, cardMatches, dueInfo, isFiltered, loadDeckView, loadFilter, loadJson, saveJson } from './deckUtils'
+import { BOARD_COLORS, type CardFilter, type ChainActions, DECK_SCALES, FILTER_KEY, FOLDED_KEY, GROUPS_KEY, LAST_BOARD_KEY, NO_FILTER, cardMatches, deckCardStyle, dueInfo, isFiltered, loadDeckView, loadFilter, loadJson, saveJson } from './deckUtils'
 import CardPanel from './DeckCardPanel'
 
 /** Последний выполненный переход из общего поиска. */
@@ -489,7 +489,8 @@ export default function DeckView({ onNotice, focus, onOpenMail, onOpenFolder, on
                   return (
                     <button
                       key={c.id}
-                      className={`deck-card ${selected?.id === c.id ? 'selected' : ''} ${c.done ? 'done' : ''} ${dragging?.id === c.id ? 'drag-source' : ''} ${relatedIds.has(c.id) ? 'related' : ''} ${waits.length ? 'blocked' : ''} ${depth ? `sub depth-${depth}` : ''} ${l?.parent ? 'is-subtask' : ''} ${dragging && dropStack === s.id && dropBefore === c.id ? 'drop-before' : ''}`}
+                      className={`deck-card ${c.color ? 'colored' : ''} ${selected?.id === c.id ? 'selected' : ''} ${c.done ? 'done' : ''} ${dragging?.id === c.id ? 'drag-source' : ''} ${relatedIds.has(c.id) ? 'related' : ''} ${waits.length ? 'blocked' : ''} ${depth ? `sub depth-${depth}` : ''} ${l?.parent ? 'is-subtask' : ''} ${dragging && dropStack === s.id && dropBefore === c.id ? 'drop-before' : ''}`}
+                      style={deckCardStyle(c.color)}
                       data-card={c.id}
                       onMouseEnter={() => setHover(c.id)}
                       onMouseLeave={() => setHover((h) => (h === c.id ? null : h))}

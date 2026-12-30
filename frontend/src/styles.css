@@ -536,6 +536,16 @@ body.deck-dragging, body.deck-dragging * { cursor: grabbing !important; }
 .deck-people-row { display: grid; grid-template-columns: 92px 1fr; align-items: start; gap: 6px 10px; font-size: 13px; position: relative; }
 .deck-people-row > .muted { padding-top: 4px; }
 .deck-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.deck-color-options { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-top: 2px; }
+.deck-color-option, .deck-color-custom { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; flex: 0 0 auto; }
+.deck-color-option.selected { border-color: var(--text); box-shadow: 0 0 0 2px var(--surface); }
+.deck-color-option:disabled, .deck-color-custom.disabled { opacity: .45; cursor: default; }
+.deck-color-none { height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; }
+.deck-color-none.selected { border-color: var(--blue); color: var(--blue); }
+.deck-color-none:disabled { opacity: .5; cursor: default; }
+.deck-color-custom { overflow: hidden; border: 1px dashed var(--line); background: conic-gradient(#e9322d, #f1db50, #31cc7c, #0082c9, #a463bf, #e9322d); }
+.deck-color-custom input { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.deck-color-custom:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
 .deck-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface); color: inherit; border-radius: 14px; padding: 2px 8px 2px 3px; font: inherit; font-size: 12px; }
 .deck-chip i { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--blue); color: #fff; font-style: normal; font-size: 9px; font-weight: 700; }
 .deck-chip.add { padding: 3px 9px; cursor: pointer; color: var(--muted); }
@@ -1311,6 +1321,10 @@ input, textarea, select, [contenteditable="true"], .totp-secret, .settings-hint,
 .deck-card-wait { display: flex; align-items: center; gap: 4px; font-size: .8em; color: #b26a00; margin-top: 3px; }
 .theme-dark .deck-card-wait { color: #ffb84d; }
 .deck-kids.all-done { color: #2e7d32; }
+.deck-card.colored .deck-card-title svg,
+.deck-card.colored .deck-card-meta .overdue,
+.deck-card.colored .deck-card-meta .all-done,
+.deck-card.colored .deck-card-wait { color: inherit; }
 
 /* Deck: раздел «Связи» в карточке */
 .deck-links { display: flex; flex-direction: column; gap: 8px; }

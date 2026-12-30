@@ -1,8 +1,31 @@
 // Помощники Deck: настройки вида и группы досок, фильтр карточек, сроки.
+import type { CSSProperties } from 'react'
 import type { DeckCard } from './types'
 
 /** Цвета новой доски (как в Deck). */
 export const BOARD_COLORS = ['0082c9', '31cc7c', 'e9322d', 'f1db50', 'a463bf', 'ff7f0e', '7f8c8d']
+
+/** Проверить и нормализовать цвет карточки Deck (`RRGGBB`, можно с `#`). */
+export function normalizeDeckColor(color: string | null | undefined): string | null {
+  const hex = color?.trim().replace(/^#/, '') ?? ''
+  return /^[0-9a-f]{6}$/i.test(hex) ? hex.toLowerCase() : null
+}
+
+/** Цвет фона карточки и контрастный текст — как у `CardItem` в веб-Deck. */
+export function deckCardStyle(color: string | null | undefined): CSSProperties | undefined {
+  const hex = normalizeDeckColor(color)
+  if (!hex) return undefined
+  const channels = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+  const linear = channels.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  const lightness = 116 * Math.cbrt(0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]) - 16
+  const ink = lightness > 50 ? '#000000' : '#ffffff'
+  return {
+    backgroundColor: `#${hex}`,
+    color: ink,
+    '--muted': ink,
+    '--line': ink === '#000000' ? 'rgba(0, 0, 0, .18)' : 'rgba(255, 255, 255, .35)',
+  } as CSSProperties
+}
 
 /** Ручные группы досок (id доски → название группы; '' — «без группы») и свёрнутые группы. */
 export const GROUPS_KEY = 'atom.deck.groups'

@@ -320,6 +320,8 @@ export interface DeckCard {
   stackId: number
   title: string
   description: string
+  /** Цвет карточки из Deck (`RRGGBB`); null — обычный фон. */
+  color: string | null
   order: number
   duedate: string | null
   done: boolean
