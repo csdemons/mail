@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarClock, CheckCircle2, ChevronDown, ChevronRight, CornerDownRight, ExternalLink, Filter, FolderInput, FolderMinus, GitBranch, ListChecks, ListTree, Lock, MessageSquare, Minus, MoveHorizontal, Paperclip, Plus, RefreshCw, Search, SkipForward, X } from 'lucide-react'
+import { CalendarClock, CheckCircle2, ChevronDown, ChevronRight, CornerDownRight, ExternalLink, Filter, FolderInput, FolderMinus, GitBranch, ListChecks, ListTree, Lock, MessageSquare, Minus, MoreHorizontal, MoveHorizontal, Paperclip, Pencil, Plus, RefreshCw, Search, SkipForward, Trash2, X } from 'lucide-react'
 
 import { api, errorText } from './api'
 import { checklistProgress } from './checklist'
@@ -190,6 +190,55 @@ export default function DeckView({ onNotice, focus, onOpenMail, onOpenFolder, on
     } catch (e) {
       onNotice(`Не удалось создать колонку: ${errorText(e)}`)
     }
+  }
+
+  async function renameStack(s: DeckStack) {
+    if (!board) return
+    const title = await askText('Переименовать колонку', 'Название колонки', s.title)
+    if (!title?.trim()) return
+    try {
+      await api.deckUpdateStack(board.id, s.id, title.trim(), s.order)
+      await loadStacks(board.id)
+      onNotice(`Колонка переименована: «${title.trim()}».`)
+    } catch (e) {
+      onNotice(`Не удалось переименовать колонку: ${errorText(e)}`)
+    }
+  }
+
+  async function deleteStack(s: DeckStack) {
+    if (!board || !window.confirm(`Удалить колонку «${s.title}» и все её карточки?`)) return
+    try {
+      await api.deckDeleteStack(board.id, s.id)
+      if (selected?.stackId === s.id) setSelected(null)
+      await loadStacks(board.id)
+      onNotice(`Колонка «${s.title}» удалена.`)
+    } catch (e) {
+      onNotice(`Не удалось удалить колонку: ${errorText(e)}`)
+    }
+  }
+
+  async function moveStack(s: DeckStack, delta: number) {
+    if (!board) return
+    const index = stacks.findIndex((x) => x.id === s.id)
+    const target = index + delta
+    if (index < 0 || target < 0 || target >= stacks.length) return
+    try {
+      await api.deckReorderStack(board.id, s.id, target)
+      await loadStacks(board.id)
+      onNotice(`Колонка «${s.title}» перемещена.`)
+    } catch (e) {
+      onNotice(`Не удалось переместить колонку: ${errorText(e)}`)
+    }
+  }
+
+  function stackMenu(s: DeckStack, index: number): MenuItem[] {
+    return [
+      { label: 'Переименовать колонку…', icon: <Pencil size={15} />, onClick: () => void renameStack(s) },
+      { label: 'Переместить левее', disabled: index === 0, onClick: () => void moveStack(s, -1) },
+      { label: 'Переместить правее', disabled: index === stacks.length - 1, onClick: () => void moveStack(s, 1) },
+      { separator: true },
+      { label: 'Удалить колонку', icon: <Trash2 size={15} />, danger: true, onClick: () => void deleteStack(s) },
+    ]
   }
 
   /** Перенести карточку в колонку — перед карточкой `before` (null — в конец); и внутри колонки. */
@@ -469,13 +518,17 @@ export default function DeckView({ onNotice, focus, onOpenMail, onOpenFolder, on
         {error && <div className="inline-warning" role="alert">Deck: {error}</div>}
         <div className={`deck-columns ${view.stretch ? 'stretch' : ''}`} ref={columnsRef}
           style={{ '--deck-col': `${Math.round(272 * view.scale)}px`, '--deck-font': `${(13 * view.scale).toFixed(1)}px` } as React.CSSProperties}>
-          {stacks.map((s) => (
+          {stacks.map((s, stackIndex) => (
             <section
               key={s.id}
               data-stack={s.id}
               className={`deck-column ${dropStack === s.id && dragging ? 'drop' : ''} ${dropStack === s.id && dragging && dropBefore === null ? 'drop-end' : ''}`}
             >
-              <header><strong>{s.title}</strong><span>{filtered ? `${s.cards.filter((c) => cardMatches(c, filter, me)).length}/${s.cards.length}` : s.cards.length}</span></header>
+              <header><strong>{s.title}</strong><div className="deck-stack-head">
+                <span>{filtered ? `${s.cards.filter((c) => cardMatches(c, filter, me)).length}/${s.cards.length}` : s.cards.length}</span>
+                {editable && <button type="button" className="icon-button soft deck-stack-menu" aria-label={`Действия с колонкой «${s.title}»`} title="Действия с колонкой"
+                  onClick={(e) => openContextMenu(e, stackMenu(s, stackIndex))}><MoreHorizontal size={15} /></button>}
+              </div></header>
               <div className="deck-cards">
                 {(() => {
                   const list = filtered ? s.cards.filter((c) => cardMatches(c, filter, me)) : s.cards

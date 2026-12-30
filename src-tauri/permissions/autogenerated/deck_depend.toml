@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-deck-depend"
+description = "Enables the deck_depend command without any pre-configured scope."
+commands.allow = ["deck_depend"]
+
+[[permission]]
+identifier = "deny-deck-depend"
+description = "Denies the deck_depend command without any pre-configured scope."
+commands.deny = ["deck_depend"]

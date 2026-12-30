@@ -176,6 +176,8 @@ export const api = {
     invoke<void>('deck_assign', { boardId, stackId, cardId, uid, assign }),
   deckLabel: (boardId: number, stackId: number, cardId: number, labelId: number, add: boolean) =>
     invoke<void>('deck_label', { boardId, stackId, cardId, labelId, add }),
+  deckDepend: (boardId: number, stackId: number, cardId: number, dependentId: number, add: boolean) =>
+    invoke<void>('deck_depend', { boardId, stackId, cardId, dependentId, add }),
   deckComments: (cardId: number) => invoke<DeckComment[]>('deck_comments', { cardId }),
   deckCommentAdd: (cardId: number, message: string) => invoke<void>('deck_comment_add', { cardId, message }),
   deckCommentDelete: (cardId: number, commentId: number) => invoke<void>('deck_comment_delete', { cardId, commentId }),
@@ -189,6 +191,9 @@ export const api = {
   deckDeleteCard: (boardId: number, stackId: number, cardId: number) =>
     invoke<void>('deck_delete_card', { boardId, stackId, cardId }),
   deckCreateStack: (boardId: number, title: string) => invoke<void>('deck_create_stack', { boardId, title }),
+  deckUpdateStack: (boardId: number, stackId: number, title: string, order: number) => invoke<void>('deck_update_stack', { boardId, stackId, title, order }),
+  deckDeleteStack: (boardId: number, stackId: number) => invoke<void>('deck_delete_stack', { boardId, stackId }),
+  deckReorderStack: (boardId: number, stackId: number, order: number) => invoke<void>('deck_reorder_stack', { boardId, stackId, order }),
   deckCreateBoard: (title: string, color: string, stacks: string[]) => invoke<DeckBoard>('deck_create_board', { title, color, stacks }),
   deckAttachmentAdd: (boardId: number, stackId: number, cardId: number, attachment: string) =>
     invoke<void>('deck_attachment_add', { boardId, stackId, cardId, attachment }),

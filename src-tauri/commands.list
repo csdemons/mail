@@ -64,9 +64,13 @@ deck_update_card
 deck_move_card
 deck_delete_card
 deck_create_stack
+deck_update_stack
+deck_delete_stack
+deck_reorder_stack
 deck_board_details
 deck_assign
 deck_label
+deck_depend
 deck_comments
 deck_comment_add
 deck_comment_delete

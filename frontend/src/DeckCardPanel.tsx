@@ -1,5 +1,5 @@
 // Карточка Deck: описание, подзадачи, исполнители, метки, комментарии, файлы, связи, история.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { DateField } from './DateField'
 import { Archive, ArchiveRestore, CheckCircle2, CornerDownRight, ExternalLink, FileText, FolderOpen, GitBranch, Handshake, History, Link2, ListChecks, Lock, Mail, Maximize2, MessageSquare, Minimize2, Paperclip, Pencil, Plus, SkipForward, Trash2, Upload, X } from 'lucide-react'
 
@@ -82,6 +82,7 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
   const { body, links: own } = useMemo(() => splitLinks(description), [description])
   const [bodyEdit, setBodyEdit] = useState<string | null>(null)
   const [linkBusy, setLinkBusy] = useState(false)
+  const migrating = useRef(false)
   const [newSub, setNewSub] = useState('')
   const items = useMemo(() => parseChecklist(description), [description])
   const progress = items.length ? Math.round((items.filter((i) => i.done).length / items.length) * 100) : 0
@@ -177,7 +178,54 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
   const base = ncUrl || 'https://nextcloud'
   const kids = links.children.get(card.id) ?? []
   const nextCards = links.next.get(card.id) ?? []
+  const dependencies = links.links.get(card.id)?.after ?? own.after
   const titleOf = (id: number, fallback: string) => links.cards.get(id)?.title ?? fallback
+
+  // Старые связи «выполняется после» жили в разметке описания. На Deck 1.18+
+  // переносим их в нативные dependentCards при первом открытии карточки.
+  useEffect(() => {
+    if (ro || card.dependentCards === null || own.after.length === 0 || migrating.current) return
+    migrating.current = true
+    setLinkBusy(true)
+    void (async () => {
+      try {
+        const have = new Set(card.dependentCards ?? [])
+        for (const a of own.after) {
+          if (have.has(a.id)) continue
+          await api.deckDepend(board.id, card.stackId, card.id, a.id, true)
+          have.add(a.id)
+        }
+        const cleaned = joinLinks(body, { ...own, after: [] }, base)
+        await api.deckUpdateCard(board.id, card.stackId, card.id, card.title, cleaned, card.duedate, card.done, card.color, card.startdate)
+        setDescription(cleaned)
+        await onChanged('Старые связи перенесены в зависимости Deck.')
+      } catch (e) {
+        setError(errorText(e))
+      } finally {
+        migrating.current = false
+        setLinkBusy(false)
+      }
+    })()
+    // Только при открытии конкретной карточки.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card.id])
+
+  async function setDependency(dep: { id: number; title: string }, add: boolean) {
+    setLinkBusy(true)
+    try {
+      if (card.dependentCards !== null) {
+        await api.deckDepend(board.id, card.stackId, card.id, dep.id, add)
+        await onChanged(add ? `Выполняется после «${dep.title}»` : 'Связь убрана')
+      } else {
+        await saveDescription(joinLinks(body, { ...own, after: add ? [...own.after, dep] : own.after.filter((x) => x.id !== dep.id) }, base))
+        await onChanged(add ? `Выполняется после «${dep.title}»` : 'Связь убрана')
+      }
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setLinkBusy(false)
+    }
+  }
 
   async function setOwnLinks(next: CardLinks, done: string) {
     setLinkBusy(true)
@@ -274,10 +322,10 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
       <div className="deck-link-row">
         <span className="deck-link-label"><Lock size={13} /> Выполняется после</span>
         <span className="deck-link-chips">
-          {own.after.map((a) => chip(a.id, titleOf(a.id, a.title), () => void setOwnLinks({ ...own, after: own.after.filter((x) => x.id !== a.id) }, 'Связь убрана')))}
-          {!ro && cardSelect('Добавить предыдущую…', (c) => own.after.some((a) => a.id === c.id) || wouldCycle(card.id, c.id, links),
-            (c) => void setOwnLinks({ ...own, after: [...own.after, { id: c.id, title: c.title }] }, `Выполняется после «${c.title}»`))}
-          {own.after.length === 0 && ro && <span className="muted">нет</span>}
+          {dependencies.map((a) => chip(a.id, titleOf(a.id, a.title), () => void setDependency(a, false)))}
+          {!ro && cardSelect('Добавить предыдущую…', (c) => dependencies.some((a) => a.id === c.id) || wouldCycle(card.id, c.id, links),
+            (c) => void setDependency({ id: c.id, title: c.title }, true))}
+          {dependencies.length === 0 && ro && <span className="muted">нет</span>}
         </span>
       </div>
       {nextCards.length > 0 && (

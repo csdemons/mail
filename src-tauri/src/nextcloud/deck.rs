@@ -42,6 +42,8 @@ pub struct DeckCard {
     pub archived: bool,
     pub labels: Vec<DeckLabel>,
     pub assigned: Vec<DeckUser>,
+    /// ID карточек, от которых зависит эта карточка. `None` — старый сервер без поля.
+    pub dependent_cards: Option<Vec<i64>>,
     pub owner: String,
     pub comments_unread: i64,
     pub attachment_count: i64,
@@ -195,6 +197,9 @@ pub fn parse_card(v: &Value) -> DeckCard {
         archived: v["archived"].as_bool().unwrap_or(false),
         labels,
         assigned,
+        dependent_cards: v.get("dependentCards").map(|value| {
+            value.as_array().map(|items| items.iter().map(int).filter(|id| *id > 0).collect()).unwrap_or_default()
+        }),
         owner: user_name(&v["owner"]),
         comments_unread: int(&v["commentsUnread"]),
         attachment_count: int(&v["attachmentCount"]),
@@ -285,6 +290,14 @@ impl Nc {
         let action = if add { "assignLabel" } else { "removeLabel" };
         self.call(Method::PUT, &format!("{DECK}boards/{board}/stacks/{stack}/cards/{card}/{action}"), &[],
             Some(json!({ "labelId": label })), "Метка").await?;
+        Ok(())
+    }
+
+    /// Нативная зависимость карточки Deck: `card` зависит от `dependent`.
+    pub async fn deck_depend(&self, board: i64, stack: i64, card: i64, dependent: i64, add: bool) -> Result<()> {
+        let path = format!("{DECK}boards/{board}/stacks/{stack}/cards/{card}/dependentCards/{dependent}");
+        let (method, what) = if add { (Method::POST, "Добавление зависимости") } else { (Method::DELETE, "Удаление зависимости") };
+        self.call(method, &path, &[], None, what).await?;
         Ok(())
     }
 
@@ -419,6 +432,24 @@ impl Nc {
         let title = title.trim();
         if title.is_empty() { return Err(AppError::Other("Укажите название колонки".into())); }
         self.call(Method::POST, &format!("{DECK}boards/{board}/stacks"), &[], Some(json!({ "title": title, "order": 999 })), "Новая колонка").await?;
+        Ok(())
+    }
+
+    pub async fn deck_update_stack(&self, board: i64, stack: i64, title: &str, order: i64) -> Result<()> {
+        let title = title.trim();
+        if title.is_empty() { return Err(AppError::Other("Укажите название колонки".into())); }
+        self.call(Method::PUT, &format!("{DECK}boards/{board}/stacks/{stack}"), &[], Some(json!({ "title": title, "order": order })), "Колонка").await?;
+        Ok(())
+    }
+
+    pub async fn deck_delete_stack(&self, board: i64, stack: i64) -> Result<()> {
+        self.call(Method::DELETE, &format!("{DECK}boards/{board}/stacks/{stack}"), &[], None, "Удаление колонки").await?;
+        Ok(())
+    }
+
+    pub async fn deck_reorder_stack(&self, board: i64, stack: i64, order: i64) -> Result<()> {
+        self.ocs(Method::PUT, &format!("ocs/v2.php/apps/deck/api/v1.0/stacks/{stack}/reorder"),
+            &[], Some(json!({ "order": order, "boardId": board })), "Перестановка колонки").await?;
         Ok(())
     }
 }

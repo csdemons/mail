@@ -329,6 +329,7 @@ export interface DeckCard {
   archived: boolean
   labels: DeckLabel[]
   assigned: DeckUser[]
+  dependentCards: number[] | null
   owner: string
   commentsUnread: number
   attachmentCount: number

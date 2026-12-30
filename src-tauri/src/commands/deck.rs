@@ -83,6 +83,12 @@ pub async fn deck_label(state: State<'_, AppState>, board_id: i64, stack_id: i64
 }
 
 #[tauri::command]
+pub async fn deck_depend(state: State<'_, AppState>, board_id: i64, stack_id: i64, card_id: i64, dependent_id: i64, add: bool) -> Result<()> {
+    let ctx = state.ctx().await?;
+    nc(&ctx).await?.deck_depend(board_id, stack_id, card_id, dependent_id, add).await
+}
+
+#[tauri::command]
 pub async fn deck_comments(state: State<'_, AppState>, card_id: i64) -> Result<Vec<nextcloud::DeckComment>> {
     let ctx = state.ctx().await?;
     nc(&ctx).await?.deck_comments(card_id).await
@@ -149,4 +155,22 @@ pub async fn deck_create_board(state: State<'_, AppState>, title: String, color:
 pub async fn deck_create_stack(state: State<'_, AppState>, board_id: i64, title: String) -> Result<()> {
     let ctx = state.ctx().await?;
     nc(&ctx).await?.deck_create_stack(board_id, &title).await
+}
+
+#[tauri::command]
+pub async fn deck_update_stack(state: State<'_, AppState>, board_id: i64, stack_id: i64, title: String, order: i64) -> Result<()> {
+    let ctx = state.ctx().await?;
+    nc(&ctx).await?.deck_update_stack(board_id, stack_id, &title, order).await
+}
+
+#[tauri::command]
+pub async fn deck_delete_stack(state: State<'_, AppState>, board_id: i64, stack_id: i64) -> Result<()> {
+    let ctx = state.ctx().await?;
+    nc(&ctx).await?.deck_delete_stack(board_id, stack_id).await
+}
+
+#[tauri::command]
+pub async fn deck_reorder_stack(state: State<'_, AppState>, board_id: i64, stack_id: i64, order: i64) -> Result<()> {
+    let ctx = state.ctx().await?;
+    nc(&ctx).await?.deck_reorder_stack(board_id, stack_id, order).await
 }

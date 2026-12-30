@@ -123,6 +123,10 @@ export function boardLinks(stacks: DeckStack[]): BoardLinks {
   for (const s of stacks) for (const c of s.cards) cards.set(c.id, c)
   for (const c of cards.values()) {
     const l = splitLinks(c.description).links
+    for (const id of c.dependentCards ?? []) {
+      if (id === c.id || l.after.some((a) => a.id === id)) continue
+      l.after.push({ id, title: cards.get(id)?.title ?? `#${id}` })
+    }
     links.set(c.id, l)
     if (l.parent && l.parent.id !== c.id) children.set(l.parent.id, [...(children.get(l.parent.id) ?? []), c])
     for (const a of l.after) if (a.id !== c.id) next.set(a.id, [...(next.get(a.id) ?? []), c])

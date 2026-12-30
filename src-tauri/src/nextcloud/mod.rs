@@ -188,6 +188,9 @@ mod tests {
         assert_eq!(c.startdate.as_deref(), Some("2026-10-20T00:00:00+00:00"));
         assert_eq!(c.assigned, vec![DeckUser { uid: "ivanov".into(), name: "Иванов".into() }]);
         assert_eq!(c.labels[0].title, "Срочно");
+        assert_eq!(c.dependent_cards, None);
+        let dependent = parse_card(&json!({"id": 4, "dependentCards": [7, "8"]}));
+        assert_eq!(dependent.dependent_cards, Some(vec![7, 8]));
         let colored = parse_card(&json!({"id": 2, "color": "#A1b2C3"}));
         assert_eq!(colored.color.as_deref(), Some("a1b2c3"));
         let invalid = parse_card(&json!({"id": 3, "color": "not-a-color"}));

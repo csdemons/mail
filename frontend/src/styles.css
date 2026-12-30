@@ -375,6 +375,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 body.deck-dragging, body.deck-dragging * { cursor: grabbing !important; }
 .deck-column header { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 8px; }
 .deck-column header span { color: var(--muted); font-size: 12px; }
+.deck-stack-head { display: flex; align-items: center; gap: 3px; }
+.deck-stack-menu { padding: 2px; }
 .deck-cards { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 20px; }
 .deck-card { user-select: none; touch-action: none; text-align: left; border: 1px solid var(--line); background: var(--surface); color: inherit; border-radius: 9px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; cursor: grab; }
 .deck-card:hover { box-shadow: 0 2px 8px #0001; }
