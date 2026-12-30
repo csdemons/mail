@@ -178,13 +178,14 @@ mod tests {
     pub(crate) fn parses_deck_card_variants() {
         let c = parse_card(&json!({
             "id": "12", "stackId": 3, "title": "Обновить RuPost", "description": "", "order": 1,
-            "duedate": "2026-10-30T00:00:00+00:00", "done": null, "archived": false,
+            "duedate": "2026-10-30T00:00:00+00:00", "startdate": "2026-10-20T00:00:00+00:00", "done": null, "archived": false,
             "labels": [{"id": 1, "title": "Срочно", "color": "ff0000", "boardId": "1"}],
             "assignedUsers": [{"participant": {"uid": "ivanov", "displayname": "Иванов"}}],
             "owner": {"uid": "yushkov_do", "displayname": "Юшков"}, "commentsUnread": 2
         }));
         assert_eq!((c.id, c.stack_id, c.done), (12, 3, false));
         assert_eq!(c.color, None);
+        assert_eq!(c.startdate.as_deref(), Some("2026-10-20T00:00:00+00:00"));
         assert_eq!(c.assigned, vec![DeckUser { uid: "ivanov".into(), name: "Иванов".into() }]);
         assert_eq!(c.labels[0].title, "Срочно");
         let colored = parse_card(&json!({"id": 2, "color": "#A1b2C3"}));

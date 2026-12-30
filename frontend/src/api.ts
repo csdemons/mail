@@ -182,8 +182,8 @@ export const api = {
   deckAttachments: (boardId: number, stackId: number, cardId: number) => invoke<DeckAttachment[]>('deck_attachments', { boardId, stackId, cardId }),
   deckCreateCard: (boardId: number, stackId: number, title: string, description = '', duedate: string | null = null) =>
     invoke<number>('deck_create_card', { boardId, stackId, title, description, duedate }),
-  deckUpdateCard: (boardId: number, stackId: number, cardId: number, title: string, description: string, duedate: string | null, done: boolean, color: string | null) =>
-    invoke<void>('deck_update_card', { boardId, stackId, cardId, title, description, duedate, done, color }),
+  deckUpdateCard: (boardId: number, stackId: number, cardId: number, title: string, description: string, duedate: string | null, done: boolean, color: string | null, startdate: string | null) =>
+    invoke<void>('deck_update_card', { boardId, stackId, cardId, title, description, duedate, done, color, startdate }),
   deckMoveCard: (boardId: number, stackId: number, cardId: number, targetStackId: number, order: number) =>
     invoke<void>('deck_move_card', { boardId, stackId, cardId, targetStackId, order }),
   deckDeleteCard: (boardId: number, stackId: number, cardId: number) =>

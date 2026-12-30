@@ -59,6 +59,7 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
   const [title, setTitle] = useState(card.title)
   const [description, setDescription] = useState(card.description)
   const [due, setDue] = useState(dateInputValue(card.duedate))
+  const [start, setStart] = useState(dateInputValue(card.startdate))
   const [done, setDone] = useState(card.done)
   const [color, setColor] = useState<string | null>(normalizeDeckColor(card.color))
   const [busy, setBusy] = useState(false)
@@ -137,12 +138,13 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
   }
 
   const dueIso = () => (due ? new Date(`${due}T12:00:00`).toISOString() : null)
+  const startIso = () => (start ? new Date(`${start}T12:00:00`).toISOString() : null)
 
   async function save() {
     setBusy(true)
     setError('')
     try {
-      await api.deckUpdateCard(board.id, card.stackId, card.id, title, description, dueIso(), done, color)
+      await api.deckUpdateCard(board.id, card.stackId, card.id, title, description, dueIso(), done, color, startIso())
       await onChanged('Карточка сохранена.')
     } catch (e) {
       setError(errorText(e))
@@ -156,7 +158,7 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
     const prev = description
     setDescription(next)
     try {
-      await api.deckUpdateCard(board.id, card.stackId, card.id, title, next, dueIso(), done, color)
+      await api.deckUpdateCard(board.id, card.stackId, card.id, title, next, dueIso(), done, color, startIso())
       await onRefresh()
     } catch (e) {
       setDescription(prev)
@@ -191,7 +193,7 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
     setLinkBusy(true)
     try {
       const { body: b, links: l } = splitLinks(other.description)
-      await api.deckUpdateCard(board.id, other.stackId, other.id, other.title, joinLinks(b, change(l), base), other.duedate, other.done, other.color)
+      await api.deckUpdateCard(board.id, other.stackId, other.id, other.title, joinLinks(b, change(l), base), other.duedate, other.done, other.color, other.startdate)
       await onChanged(done)
     } catch (e) {
       setError(errorText(e))
@@ -437,6 +439,7 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
           </select>
         </label>
         <div className="login-field"><span>Срок</span><DateField label="Срок карточки" value={due} disabled={ro} onChange={setDue} /></div>
+        <div className="login-field"><span>Начало</span><DateField label="Дата начала карточки" value={start} disabled={ro} onChange={setStart} /></div>
         <label className="login-remember deck-done"><input type="checkbox" checked={done} disabled={ro} onChange={(e) => setDone(e.target.checked)} /><span>Выполнено</span></label>
       </div>
       <div className="deck-people-row deck-color-row">

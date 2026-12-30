@@ -37,6 +37,7 @@ pub struct DeckCard {
     pub color: Option<String>,
     pub order: i64,
     pub duedate: Option<String>,
+    pub startdate: Option<String>,
     pub done: bool,
     pub archived: bool,
     pub labels: Vec<DeckLabel>,
@@ -189,6 +190,7 @@ pub fn parse_card(v: &Value) -> DeckCard {
         color: card_color(&v["color"]),
         order: int(&v["order"]),
         duedate: v["duedate"].as_str().map(str::to_string).filter(|s| !s.is_empty()),
+        startdate: v["startdate"].as_str().map(str::to_string).filter(|s| !s.is_empty()),
         done: !v["done"].is_null() && v["done"] != Value::Bool(false),
         archived: v["archived"].as_bool().unwrap_or(false),
         labels,
@@ -231,7 +233,7 @@ impl Nc {
 
     /// PUT карточки требует все поля — берём текущую версию и меняем нужное.
     #[allow(clippy::too_many_arguments)]
-    pub async fn deck_update_card(&self, board: i64, stack: i64, card: i64, title: &str, description: &str, duedate: Option<&str>, done: bool, color: Option<&str>) -> Result<()> {
+    pub async fn deck_update_card(&self, board: i64, stack: i64, card: i64, title: &str, description: &str, duedate: Option<&str>, done: bool, color: Option<&str>, startdate: Option<&str>) -> Result<()> {
         let path = format!("{DECK}boards/{board}/stacks/{stack}/cards/{card}");
         let (_, _, cur) = self.call(Method::GET, &path, &[], None, "Карточка").await?;
         let owner = cur["owner"].get("uid").cloned().unwrap_or_else(|| cur["owner"].clone());
@@ -244,7 +246,7 @@ impl Nc {
         };
         let body = json!({
             "title": title.trim(), "description": description, "type": cur["type"].as_str().unwrap_or("plain"),
-            "owner": owner, "order": cur["order"], "duedate": duedate, "archived": cur["archived"].as_bool().unwrap_or(false),
+            "owner": owner, "order": cur["order"], "duedate": duedate, "startdate": startdate, "archived": cur["archived"].as_bool().unwrap_or(false),
             "done": done_value, "color": color,
         });
         self.call(Method::PUT, &path, &[], Some(body), "Сохранение карточки").await?;

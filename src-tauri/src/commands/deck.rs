@@ -39,9 +39,10 @@ pub async fn deck_update_card(
     duedate: Option<String>,
     done: bool,
     color: Option<String>,
+    startdate: Option<String>,
 ) -> Result<()> {
     let ctx = state.ctx().await?;
-    nc(&ctx).await?.deck_update_card(board_id, stack_id, card_id, &title, &description, duedate.as_deref(), done, color.as_deref()).await
+    nc(&ctx).await?.deck_update_card(board_id, stack_id, card_id, &title, &description, duedate.as_deref(), done, color.as_deref(), startdate.as_deref()).await
 }
 
 #[tauri::command]

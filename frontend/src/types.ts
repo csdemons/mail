@@ -324,6 +324,7 @@ export interface DeckCard {
   color: string | null
   order: number
   duedate: string | null
+  startdate: string | null
   done: boolean
   archived: boolean
   labels: DeckLabel[]

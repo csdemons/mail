@@ -30,7 +30,7 @@ async fn main() {
         let (s0, s1) = (stacks[0].id, stacks[1].id);
         client.deck_create_card(b.id, s0, "Проверка RRCKI Mail", "создано из клиента", None).await.expect("create");
         let card = client.deck_stacks(b.id).await.unwrap()[0].cards.iter().find(|c| c.title == "Проверка RRCKI Mail").unwrap().id;
-        client.deck_update_card(b.id, s0, card, "Проверка RRCKI Mail ✓", "обновлено", Some("2026-11-01T00:00:00+00:00"), true, None).await.expect("update");
+        client.deck_update_card(b.id, s0, card, "Проверка RRCKI Mail ✓", "обновлено", Some("2026-11-01T00:00:00+00:00"), true, None, None).await.expect("update");
         client.deck_move_card(b.id, s0, card, s1, 0).await.expect("move");
         let moved = client.deck_stacks(b.id).await.unwrap()[1].cards.iter().find(|c| c.id == card).map(|c| (c.title.clone(), c.done, c.duedate.clone()));
         println!("карточка после правки и переноса: {moved:?}");
