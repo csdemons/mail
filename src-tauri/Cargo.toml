@@ -1,6 +1,6 @@
 [package]
 name = "rrcki-mail"
-version = "1.0.0"
+version = "1.1.0"
 description = "Atom Workspace — почта, календарь, задачи, чат и файлы"
 authors = ["RRCKI"]
 license = "Apache-2.0"
