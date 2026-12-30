@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarClock, CheckCircle2, ChevronDown, ChevronRight, CornerDownRight, ExternalLink, Filter, FolderInput, FolderMinus, GitBranch, ListChecks, ListTree, Lock, MessageSquare, Minus, MoreHorizontal, MoveHorizontal, Paperclip, Pencil, Plus, RefreshCw, Search, SkipForward, Trash2, X } from 'lucide-react'
+import { ArchiveRestore, CalendarClock, CheckCircle2, ChevronDown, ChevronRight, Copy, CornerDownRight, ExternalLink, Filter, FolderInput, FolderMinus, GitBranch, ListChecks, ListTree, Lock, MessageSquare, Minus, MoreHorizontal, MoveHorizontal, Paperclip, Pencil, Plus, RefreshCw, Search, Share2, SkipForward, Trash2, X } from 'lucide-react'
 
 import { api, errorText } from './api'
 import { checklistProgress } from './checklist'
@@ -8,8 +8,10 @@ import type { DeckBoard, DeckBoardDetails, DeckCard, DeckLabel, DeckStack, DeckU
 import { SkeletonRows } from './Skeleton'
 import { openContextMenu, type MenuItem } from './PopupMenu'
 import { blockedBy, boardLinks, nestInColumn, projectOf, related } from './deckLinks'
-import { BOARD_COLORS, type CardFilter, type ChainActions, DECK_SCALES, FILTER_KEY, FOLDED_KEY, GROUPS_KEY, LAST_BOARD_KEY, NO_FILTER, cardMatches, deckCardStyle, dueInfo, isFiltered, loadDeckView, loadFilter, loadJson, saveJson } from './deckUtils'
+import { BOARD_COLORS, type CardFilter, type ChainActions, DECK_SCALES, FILTER_KEY, FOLDED_KEY, GROUPS_KEY, LAST_BOARD_KEY, NO_FILTER, cardMatches, deckCardStyle, dueInfo, isFiltered, loadDeckView, loadFilter, loadJson, normalizeDeckColor, saveJson } from './deckUtils'
 import CardPanel from './DeckCardPanel'
+import DeckBoardAclDialog from './DeckBoardAclDialog'
+import DeckArchiveDialog from './DeckArchiveDialog'
 
 /** Последний выполненный переход из общего поиска. */
 let deckFocusSeen = 0
@@ -61,6 +63,10 @@ export default function DeckView({ onNotice, focus, onOpenMail, onOpenFolder, on
   const [ask, setAsk] = useState<{ title: string; label: string; value: string; resolve: (v: string | null) => void } | null>(null)
   const askText = (title: string, label: string, value = '') => new Promise<string | null>((resolve) => setAsk({ title, label, value, resolve }))
   const [newBoard, setNewBoard] = useState<{ title: string; color: string; columns: boolean; busy: boolean } | null>(null)
+  const [boardEdit, setBoardEdit] = useState<{ id: number; title: string; color: string; archived: boolean; busy: boolean } | null>(null)
+  const [deletedBoard, setDeletedBoard] = useState<{ id: number; title: string } | null>(null)
+  const [aclBoard, setAclBoard] = useState<DeckBoard | null>(null)
+  const [archiveOpen, setArchiveOpen] = useState(false)
 
   async function createBoard() {
     if (!newBoard || !newBoard.title.trim()) return
@@ -75,6 +81,60 @@ export default function DeckView({ onNotice, focus, onOpenMail, onOpenFolder, on
     } catch (e) {
       onNotice(`Не удалось создать доску: ${errorText(e)}`)
       setNewBoard((x) => (x ? { ...x, busy: false } : x))
+    }
+  }
+
+  async function saveBoardEdit() {
+    if (!boardEdit || !boardEdit.title.trim()) return
+    setBoardEdit({ ...boardEdit, busy: true })
+    try {
+      await api.deckUpdateBoard(boardEdit.id, boardEdit.title.trim(), boardEdit.color, boardEdit.archived)
+      setBoards(await api.deckBoards())
+      setBoardEdit(null)
+      onNotice('Настройки доски сохранены.')
+    } catch (e) {
+      onNotice(`Не удалось сохранить доску: ${errorText(e)}`)
+      setBoardEdit((x) => (x ? { ...x, busy: false } : x))
+    }
+  }
+
+  async function deleteBoard(b: DeckBoard) {
+    if (!b.canManage || !window.confirm(`Удалить доску «${b.title}» со всеми колонками и карточками?`)) return
+    try {
+      await api.deckDeleteBoard(b.id)
+      const list = await api.deckBoards()
+      setBoards(list)
+      setDeletedBoard({ id: b.id, title: b.title })
+      if (boardId === b.id) setBoardId(list.find((x) => !x.archived)?.id ?? list[0]?.id ?? null)
+      onNotice(`Доска «${b.title}» удалена. Её можно вернуть.`)
+    } catch (e) {
+      onNotice(`Не удалось удалить доску: ${errorText(e)}`)
+    }
+  }
+
+  async function restoreBoard() {
+    if (!deletedBoard) return
+    try {
+      await api.deckRestoreBoard(deletedBoard.id)
+      const list = await api.deckBoards()
+      setBoards(list)
+      setBoardId(deletedBoard.id)
+      onNotice(`Доска «${deletedBoard.title}» восстановлена.`)
+      setDeletedBoard(null)
+    } catch (e) {
+      onNotice(`Не удалось восстановить доску: ${errorText(e)}`)
+    }
+  }
+
+  async function cloneBoard(b: DeckBoard) {
+    if (!b.canManage || !window.confirm(`Клонировать доску «${b.title}» с карточками, метками, сроками и исполнителями?`)) return
+    try {
+      const copy = await api.deckCloneBoard(b.id, true, true, true, true, false, false)
+      setBoards(await api.deckBoards())
+      setBoardId(copy.id)
+      onNotice(`Доска «${b.title}» клонирована.`)
+    } catch (e) {
+      onNotice(`Не удалось клонировать доску: ${errorText(e)}`)
     }
   }
 
@@ -352,6 +412,7 @@ export default function DeckView({ onNotice, focus, onOpenMail, onOpenFolder, on
   }, [])
 
   const activeBoards = useMemo(() => (boards ?? []).filter((b) => !b.archived), [boards])
+  const archivedBoards = useMemo(() => (boards ?? []).filter((b) => b.archived), [boards])
   const links = useMemo(() => boardLinks(stacks), [stacks])
   const [hover, setHover] = useState<number | null>(null)
   const focusId = hover ?? selected?.id ?? null
@@ -395,6 +456,13 @@ export default function DeckView({ onNotice, focus, onOpenMail, onOpenFolder, on
       { label: 'В новую группу…', icon: <FolderInput size={15} />, onClick: () => { void askText('Новая группа', 'Название группы (проекта)', projectOf(b.title) ?? '').then((g) => { if (g?.trim()) setGroup(b, g.trim()) }) } },
       ...(current ? [{ label: 'Убрать из группы', icon: <FolderMinus size={15} />, onClick: () => setGroup(b, '') }] : []),
       ...(manualGroups[String(b.id)] !== undefined ? [{ label: 'Группа по названию (как было)', icon: <ListTree size={15} />, onClick: () => setGroup(b, null) }] : []),
+      ...(b.canManage ? [
+        { separator: true } as MenuItem,
+        { label: 'Настройки доски…', icon: <Pencil size={15} />, onClick: () => setBoardEdit({ id: b.id, title: b.title, color: normalizeDeckColor(b.color) ?? BOARD_COLORS[0], archived: b.archived, busy: false }) },
+        { label: 'Клонировать доску…', icon: <Copy size={15} />, onClick: () => void cloneBoard(b) },
+        { label: 'Удалить доску…', icon: <Trash2 size={15} />, danger: true, onClick: () => void deleteBoard(b) },
+      ] : []),
+      ...(b.canShare ? [{ label: 'Доступы к доске…', icon: <Share2 size={15} />, onClick: () => setAclBoard(b) }] : []),
       { separator: true },
       { label: 'Открыть в Nextcloud', icon: <ExternalLink size={15} />, onClick: () => void api.ncOpen(`apps/deck/board/${b.id}`) },
     ]
@@ -433,6 +501,33 @@ export default function DeckView({ onNotice, focus, onOpenMail, onOpenFolder, on
           </form>
         </div>
       )}
+      {boardEdit && (
+        <div className="modal-backdrop nested" onMouseDown={(e) => { if (e.target === e.currentTarget && !boardEdit.busy) setBoardEdit(null) }}>
+          <form className="settings-modal confirm-modal deck-ask" role="dialog" aria-label="Настройки доски" onSubmit={(e) => { e.preventDefault(); void saveBoardEdit() }}
+            onKeyDown={(e) => { if (e.key === 'Escape' && !boardEdit.busy) { e.stopPropagation(); setBoardEdit(null) } }}>
+            <div className="compose-header"><div><strong>Настройки доски</strong></div></div>
+            <label className="deck-ask-field">Название
+              <input autoFocus aria-label="Название доски" value={boardEdit.title} maxLength={100}
+                onChange={(e) => setBoardEdit({ ...boardEdit, title: e.target.value })} />
+            </label>
+            <div className="board-colors" role="radiogroup" aria-label="Цвет доски">
+              {BOARD_COLORS.map((c) => (
+                <button key={c} type="button" role="radio" aria-checked={boardEdit.color === c} aria-label={`Цвет #${c}`} className={`board-color ${boardEdit.color === c ? 'selected' : ''}`}
+                  style={{ background: `#${c}` }} onClick={() => setBoardEdit({ ...boardEdit, color: c })} />
+              ))}
+              <input type="color" aria-label="Свой цвет доски" value={`#${boardEdit.color}`} className="board-color deck-board-color-input"
+                onChange={(e) => setBoardEdit({ ...boardEdit, color: normalizeDeckColor(e.target.value) ?? BOARD_COLORS[0] })} />
+            </div>
+            <label className="deck-ask-check"><input type="checkbox" checked={boardEdit.archived} onChange={(e) => setBoardEdit({ ...boardEdit, archived: e.target.checked })} /> Архивная доска</label>
+            <div className="settings-actions">
+              <button type="button" className="secondary-button" disabled={boardEdit.busy} onClick={() => setBoardEdit(null)}>Отмена</button>
+              <button type="submit" className="primary-button" disabled={boardEdit.busy || !boardEdit.title.trim()}>{boardEdit.busy ? 'Сохранение…' : 'Сохранить'}</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {aclBoard && <DeckBoardAclDialog board={aclBoard} onClose={() => setAclBoard(null)} onNotice={onNotice} />}
+      {archiveOpen && board && <DeckArchiveDialog boardId={board.id} onClose={() => setArchiveOpen(false)} onOpen={(c) => setSelected(c)} />}
       {ask && (
         <div className="modal-backdrop nested" onMouseDown={(e) => { if (e.target === e.currentTarget) { ask.resolve(null); setAsk(null) } }}>
           <form className="settings-modal confirm-modal deck-ask" role="dialog" aria-label={ask.title} onSubmit={(e) => { e.preventDefault(); ask.resolve(ask.value); setAsk(null) }}
@@ -452,6 +547,11 @@ export default function DeckView({ onNotice, focus, onOpenMail, onOpenFolder, on
         <div className="sidebar-heading"><span>Доски</span>
           <button className="icon-button soft" aria-label="Новая доска" title="Новая доска" onClick={() => setNewBoard({ title: '', color: BOARD_COLORS[0], columns: true, busy: false })}><Plus size={16} /></button>
         </div>
+        {deletedBoard && <div className="inline-warning deck-deleted-board" role="status">
+          Доска «{deletedBoard.title}» удалена.
+          <button type="button" className="text-button" onClick={() => void restoreBoard()}><ArchiveRestore size={13} /> Вернуть</button>
+          <button type="button" className="icon-button soft" aria-label="Скрыть уведомление" title="Скрыть" onClick={() => setDeletedBoard(null)}><X size={12} /></button>
+        </div>}
         <div className="folder-list">
           {boards === null && !error && <SkeletonRows variant="folder" count={5} label="Загрузка досок…" />}
           {grouped.named.map(([g, list]) => {
@@ -467,7 +567,13 @@ export default function DeckView({ onNotice, focus, onOpenMail, onOpenFolder, on
           })}
           {grouped.named.length > 0 && grouped.loose.length > 0 && <div className="board-group-head static"><span>Без группы</span></div>}
           {grouped.loose.map((b) => boardButton(b, false))}
-          {boards && activeBoards.length === 0 && <div className="folder-placeholder">Досок нет. Создайте доску в Nextcloud или попросите доступ.</div>}
+          {archivedBoards.length > 0 && (
+            <details className="board-archive">
+              <summary>Архив досок <b className="folder-count">{archivedBoards.length}</b></summary>
+              {archivedBoards.map((b) => boardButton(b, false))}
+            </details>
+          )}
+          {boards && activeBoards.length === 0 && archivedBoards.length === 0 && <div className="folder-placeholder">Досок нет. Создайте доску в Nextcloud или попросите доступ.</div>}
         </div>
       </aside>
 
@@ -477,6 +583,7 @@ export default function DeckView({ onNotice, focus, onOpenMail, onOpenFolder, on
           {board && !board.canEdit && <span className="muted"><Lock size={13} /> только чтение</span>}
           {loading && <span className="muted">Загрузка…</span>}
           <div className="reader-toolbar-spacer" />
+          {board && <button className="icon-button soft" aria-label="Архивные карточки" title="Архивные карточки" onClick={() => setArchiveOpen(true)}><ArchiveRestore size={17} /></button>}
           {board && <button className="icon-button soft" aria-label="Открыть в Nextcloud" title="Открыть в Nextcloud" onClick={() => void api.ncOpen(`apps/deck/board/${board.id}`)}><ExternalLink size={17} /></button>}
           {board && <button className="icon-button soft" aria-label="Обновить" onClick={() => void loadStacks(board.id)}><RefreshCw size={17} className={loading ? 'spin' : ''} /></button>}
           <span className="deck-view-controls" role="group" aria-label="Размер колонок">
@@ -598,7 +705,7 @@ export default function DeckView({ onNotice, focus, onOpenMail, onOpenFolder, on
           onFull={setFull}
           onClose={() => { setSelected(null); setFull(false) }}
           onChanged={async (text) => { onNotice(text); await loadStacks(board.id) }}
-          onRefresh={() => loadStacks(board.id, true)}
+          onRefresh={async () => { await loadStacks(board.id, true); api.deckBoardDetails(board.id).then(setDetails).catch(() => undefined) }}
           onMove={(target) => void move(selected, target)}
           links={links}
           ncUrl={ncUrl}

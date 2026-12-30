@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-deck-comments-read"
+description = "Enables the deck_comments_read command without any pre-configured scope."
+commands.allow = ["deck_comments_read"]
+
+[[permission]]
+identifier = "deny-deck-comments-read"
+description = "Denies the deck_comments_read command without any pre-configured scope."
+commands.deny = ["deck_comments_read"]

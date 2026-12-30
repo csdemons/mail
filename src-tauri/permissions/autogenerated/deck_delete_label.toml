@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-deck-delete-label"
+description = "Enables the deck_delete_label command without any pre-configured scope."
+commands.allow = ["deck_delete_label"]
+
+[[permission]]
+identifier = "deny-deck-delete-label"
+description = "Denies the deck_delete_label command without any pre-configured scope."
+commands.deny = ["deck_delete_label"]

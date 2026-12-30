@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-deck-archived-stacks"
+description = "Enables the deck_archived_stacks command without any pre-configured scope."
+commands.allow = ["deck_archived_stacks"]
+
+[[permission]]
+identifier = "deny-deck-archived-stacks"
+description = "Denies the deck_archived_stacks command without any pre-configured scope."
+commands.deny = ["deck_archived_stacks"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-deck-acl-delete"
+description = "Enables the deck_acl_delete command without any pre-configured scope."
+commands.allow = ["deck_acl_delete"]
+
+[[permission]]
+identifier = "deny-deck-acl-delete"
+description = "Denies the deck_acl_delete command without any pre-configured scope."
+commands.deny = ["deck_acl_delete"]

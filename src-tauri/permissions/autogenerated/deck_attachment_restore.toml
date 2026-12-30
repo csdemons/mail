@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-deck-attachment-restore"
+description = "Enables the deck_attachment_restore command without any pre-configured scope."
+commands.allow = ["deck_attachment_restore"]
+
+[[permission]]
+identifier = "deny-deck-attachment-restore"
+description = "Denies the deck_attachment_restore command without any pre-configured scope."
+commands.deny = ["deck_attachment_restore"]

@@ -15,6 +15,7 @@ pub struct DeckBoard {
     pub archived: bool,
     pub can_edit: bool,
     pub can_manage: bool,
+    pub can_share: bool,
     pub owner: String,
 }
 
@@ -65,6 +66,20 @@ pub struct DeckUser {
 pub struct DeckBoardDetails {
     pub labels: Vec<DeckLabel>,
     pub users: Vec<DeckUser>,
+    pub acl: Vec<DeckAcl>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeckAcl {
+    pub id: i64,
+    pub kind: i64,
+    pub participant_uid: String,
+    pub participant_name: String,
+    pub permission_edit: bool,
+    pub permission_share: bool,
+    pub permission_manage: bool,
+    pub owner: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -89,6 +104,7 @@ pub struct DeckAttachment {
     pub file_id: Option<i64>,
     /// Тип вложения в Deck: `file` (файл Nextcloud) или `deck_file` (старый формат).
     pub kind: String,
+    pub deleted_at: i64,
 }
 
 /// Событие в истории карточки (приложение Activity).
@@ -135,6 +151,20 @@ fn parse_label(l: &Value) -> DeckLabel {
     DeckLabel { id: int(&l["id"]), title: text(&l["title"]), color: text(&l["color"]) }
 }
 
+fn parse_acl(v: &Value) -> DeckAcl {
+    let participant = &v["participant"];
+    DeckAcl {
+        id: int(&v["id"]),
+        kind: int(&v["type"]),
+        participant_uid: participant["uid"].as_str().or_else(|| participant.as_str()).unwrap_or_default().to_string(),
+        participant_name: user_name(participant),
+        permission_edit: v["permissionEdit"].as_bool().unwrap_or(false),
+        permission_share: v["permissionShare"].as_bool().unwrap_or(false),
+        permission_manage: v["permissionManage"].as_bool().unwrap_or(false),
+        owner: v["owner"].as_bool().unwrap_or(false),
+    }
+}
+
 fn normalize_color(raw: &str) -> Option<String> {
     let hex = raw.trim().trim_start_matches('#');
     (hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hex.to_ascii_lowercase())
@@ -142,6 +172,10 @@ fn normalize_color(raw: &str) -> Option<String> {
 
 fn card_color(v: &Value) -> Option<String> {
     normalize_color(v.as_str()?)
+}
+
+fn deck_color_arg(raw: &str) -> Result<String> {
+    normalize_color(raw).ok_or_else(|| AppError::Other("Некорректный цвет".into()))
 }
 
 pub fn parse_board_details(v: &Value) -> DeckBoardDetails {
@@ -161,6 +195,7 @@ pub fn parse_board_details(v: &Value) -> DeckBoardDetails {
     DeckBoardDetails {
         labels: v["labels"].as_array().map(|a| a.iter().map(parse_label).collect()).unwrap_or_default(),
         users,
+        acl: v["acl"].as_array().map(|a| a.iter().map(parse_acl).collect()).unwrap_or_default(),
     }
 }
 
@@ -173,6 +208,7 @@ pub fn parse_board(v: &Value) -> DeckBoard {
         archived: v["archived"].as_bool().unwrap_or(false),
         can_edit: p["PERMISSION_EDIT"].as_bool().unwrap_or(false),
         can_manage: p["PERMISSION_MANAGE"].as_bool().unwrap_or(false),
+        can_share: p["PERMISSION_SHARE"].as_bool().unwrap_or(false),
         owner: user_name(&v["owner"]),
     }
 }
@@ -223,6 +259,17 @@ impl Nc {
             cards.sort_by_key(|c| (c.order, c.id));
             DeckStack { id: int(&s["id"]), title: text(&s["title"]), order: int(&s["order"]), cards }
         }).collect()).unwrap_or_default();
+        stacks.sort_by_key(|s| (s.order, s.id));
+        Ok(stacks)
+    }
+
+    pub async fn deck_archived_stacks(&self, board: i64) -> Result<Vec<DeckStack>> {
+        let (_, _, v) = self.call(Method::GET, &format!("{DECK}boards/{board}/stacks/archived"), &[], None, "Архивные карточки").await?;
+        let mut stacks: Vec<DeckStack> = v.as_array().map(|a| a.iter().map(|s| {
+            let mut cards: Vec<DeckCard> = s["cards"].as_array().map(|c| c.iter().map(parse_card).collect()).unwrap_or_default();
+            cards.sort_by_key(|c| (c.order, c.id));
+            DeckStack { id: int(&s["id"]), title: text(&s["title"]), order: int(&s["order"]), cards }
+        }).filter(|s| !s.cards.is_empty()).collect()).unwrap_or_default();
         stacks.sort_by_key(|s| (s.order, s.id));
         Ok(stacks)
     }
@@ -293,6 +340,46 @@ impl Nc {
         Ok(())
     }
 
+    pub async fn deck_create_label(&self, board: i64, title: &str, color: &str) -> Result<()> {
+        let title = title.trim();
+        if title.is_empty() { return Err(AppError::Other("Укажите название метки".into())); }
+        self.call(Method::POST, &format!("{DECK}boards/{board}/labels"), &[],
+            Some(json!({ "title": title, "color": deck_color_arg(color)? })), "Новая метка").await?;
+        Ok(())
+    }
+
+    pub async fn deck_acl_add(&self, board: i64, kind: i64, participant: &str, edit: bool, share: bool, manage: bool) -> Result<()> {
+        let participant = participant.trim();
+        if participant.is_empty() { return Err(AppError::Other("Укажите пользователя или группу".into())); }
+        self.call(Method::POST, &format!("{DECK}boards/{board}/acl"), &[],
+            Some(json!({ "type": kind, "participant": participant, "permissionEdit": edit, "permissionShare": share, "permissionManage": manage })), "Доступ к доске").await?;
+        Ok(())
+    }
+
+    pub async fn deck_acl_update(&self, board: i64, acl: i64, edit: bool, share: bool, manage: bool) -> Result<()> {
+        self.call(Method::PUT, &format!("{DECK}boards/{board}/acl/{acl}"), &[],
+            Some(json!({ "permissionEdit": edit, "permissionShare": share, "permissionManage": manage })), "Права на доске").await?;
+        Ok(())
+    }
+
+    pub async fn deck_acl_delete(&self, board: i64, acl: i64) -> Result<()> {
+        self.call(Method::DELETE, &format!("{DECK}boards/{board}/acl/{acl}"), &[], None, "Удаление доступа").await?;
+        Ok(())
+    }
+
+    pub async fn deck_update_label(&self, board: i64, label: i64, title: &str, color: &str) -> Result<()> {
+        let title = title.trim();
+        if title.is_empty() { return Err(AppError::Other("Укажите название метки".into())); }
+        self.call(Method::PUT, &format!("{DECK}boards/{board}/labels/{label}"), &[],
+            Some(json!({ "title": title, "color": deck_color_arg(color)? })), "Метка").await?;
+        Ok(())
+    }
+
+    pub async fn deck_delete_label(&self, board: i64, label: i64) -> Result<()> {
+        self.call(Method::DELETE, &format!("{DECK}boards/{board}/labels/{label}"), &[], None, "Удаление метки").await?;
+        Ok(())
+    }
+
     /// Нативная зависимость карточки Deck: `card` зависит от `dependent`.
     pub async fn deck_depend(&self, board: i64, stack: i64, card: i64, dependent: i64, add: bool) -> Result<()> {
         let path = format!("{DECK}boards/{board}/stacks/{stack}/cards/{card}/dependentCards/{dependent}");
@@ -302,9 +389,11 @@ impl Nc {
     }
 
     /// Комментарии карточки (OCS API Deck), от старых к новым.
-    pub async fn deck_comments(&self, card: i64) -> Result<Vec<DeckComment>> {
+    pub async fn deck_comments(&self, card: i64, limit: Option<u32>, offset: Option<u32>) -> Result<Vec<DeckComment>> {
+        let limit = limit.unwrap_or(100).clamp(1, 200).to_string();
+        let offset = offset.unwrap_or(0).to_string();
         let (_, _, d) = self.ocs(Method::GET, &format!("ocs/v2.php/apps/deck/api/v1.0/cards/{card}/comments"),
-            &[("limit", "100".into()), ("offset", "0".into())], None, "Комментарии").await?;
+            &[("limit", limit), ("offset", offset)], None, "Комментарии").await?;
         let mut out: Vec<DeckComment> = d.as_array().map(|a| a.iter().map(|c| {
             let author_id = text(&c["actorId"]);
             DeckComment {
@@ -329,6 +418,33 @@ impl Nc {
         Ok(())
     }
 
+    pub async fn deck_comment_update(&self, card: i64, comment: i64, message: &str) -> Result<()> {
+        let message = message.trim();
+        if message.is_empty() { return Err(AppError::Other("Комментарий пуст".into())); }
+        if message.chars().count() > 1000 { return Err(AppError::Other("Комментарий длиннее 1000 символов".into())); }
+        self.ocs(Method::PUT, &format!("ocs/v2.php/apps/deck/api/v1.0/cards/{card}/comments/{comment}"), &[],
+            Some(json!({ "message": message })), "Правка комментария").await?;
+        Ok(())
+    }
+
+    /// Отметка «прочитано» хранится в WebDAV-свойстве `oc:readMarker`.
+    pub async fn deck_comments_read(&self, card: i64) -> Result<()> {
+        let url = self.creds.base.join(&format!("remote.php/dav/comments/deckCard/{card}")).map_err(|e| AppError::Other(e.to_string()))?;
+        let marker = chrono::Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+        let body = format!(
+            "<?xml version=\"1.0\"?><d:propertyupdate xmlns:d=\"DAV:\" xmlns:oc=\"http://owncloud.org/ns\"><d:set><d:prop><oc:readMarker>{marker}</oc:readMarker></d:prop></d:set></d:propertyupdate>"
+        );
+        let method = Method::from_bytes(b"PROPPATCH").map_err(|e| AppError::Other(e.to_string()))?;
+        let resp = self.dav(method, url)
+            .header(reqwest::header::CONTENT_TYPE, "application/xml; charset=utf-8")
+            .body(body)
+            .send().await.map_err(net_error)?;
+        if !resp.status().is_success() {
+            return Err(status_error(resp.status(), "Отметка комментариев прочитанными"));
+        }
+        Ok(())
+    }
+
     pub async fn deck_comment_delete(&self, card: i64, comment: i64) -> Result<()> {
         self.ocs(Method::DELETE, &format!("ocs/v2.php/apps/deck/api/v1.0/cards/{card}/comments/{comment}"), &[], None, "Удаление комментария").await?;
         Ok(())
@@ -338,13 +454,13 @@ impl Nc {
     pub async fn deck_attachments(&self, board: i64, stack: i64, card: i64) -> Result<Vec<DeckAttachment>> {
         let (_, _, v) = self.call(Method::GET, &format!("index.php/apps/deck/api/v1.1/boards/{board}/stacks/{stack}/cards/{card}/attachments"),
             &[], None, "Вложения").await?;
-        Ok(v.as_array().map(|a| a.iter().filter(|x| int(&x["deletedAt"]) == 0).map(|x| {
+        Ok(v.as_array().map(|a| a.iter().map(|x| {
             let ext = &x["extendedData"];
             let name = ext.pointer("/info/filename").and_then(Value::as_str).map(|f| {
                 match ext.pointer("/info/extension").and_then(Value::as_str) { Some(e) if !e.is_empty() => format!("{f}.{e}"), _ => f.to_string() }
             }).unwrap_or_else(|| text(&x["data"]));
             let file_id = ext["fileid"].as_i64().or_else(|| (x["type"].as_str() == Some("file")).then(|| int(&x["id"])));
-            DeckAttachment { id: int(&x["id"]), name, size: int(&ext["filesize"]), mimetype: text(&ext["mimetype"]), file_id, kind: x["type"].as_str().unwrap_or("file").to_string() }
+            DeckAttachment { id: int(&x["id"]), name, size: int(&ext["filesize"]), mimetype: text(&ext["mimetype"]), file_id, kind: x["type"].as_str().unwrap_or("file").to_string(), deleted_at: int(&x["deletedAt"]) }
         }).collect()).unwrap_or_default())
     }
 
@@ -380,6 +496,13 @@ impl Nc {
         let kind = if kind == "deck_file" { "deck_file" } else { "file" };
         self.call(Method::DELETE, &format!("index.php/apps/deck/api/v1.1/boards/{board}/stacks/{stack}/cards/{card}/attachments/{attachment}"),
             &[("type", kind.into())], None, "Удаление вложения").await?;
+        Ok(())
+    }
+
+    pub async fn deck_attachment_restore(&self, board: i64, stack: i64, card: i64, attachment: i64, kind: &str) -> Result<()> {
+        let kind = if kind == "deck_file" { "deck_file" } else { "file" };
+        self.call(Method::PUT, &format!("index.php/apps/deck/api/v1.1/boards/{board}/stacks/{stack}/cards/{card}/attachments/{attachment}/restore"),
+            &[("type", kind.into())], None, "Восстановление вложения").await?;
         Ok(())
     }
 
@@ -426,6 +549,37 @@ impl Nc {
             self.call(Method::POST, &format!("{DECK}boards/{}/stacks", board.id), &[], Some(json!({ "title": st, "order": i })), "Новая колонка").await?;
         }
         Ok(board)
+    }
+
+    pub async fn deck_update_board(&self, board: i64, title: &str, color: &str, archived: bool) -> Result<()> {
+        let title = title.trim();
+        if title.is_empty() { return Err(AppError::Other("Укажите название доски".into())); }
+        self.call(Method::PUT, &format!("{DECK}boards/{board}"), &[],
+            Some(json!({ "title": title, "color": deck_color_arg(color)?, "archived": archived })), "Доска").await?;
+        Ok(())
+    }
+
+    pub async fn deck_delete_board(&self, board: i64) -> Result<()> {
+        self.call(Method::DELETE, &format!("{DECK}boards/{board}"), &[], None, "Удаление доски").await?;
+        Ok(())
+    }
+
+    pub async fn deck_restore_board(&self, board: i64) -> Result<()> {
+        self.call(Method::POST, &format!("{DECK}boards/{board}/undo_delete"), &[], None, "Восстановление доски").await?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn deck_clone_board(&self, board: i64, with_cards: bool, with_assignments: bool, with_labels: bool, with_due_date: bool, move_cards_to_left_stack: bool, restore_archived_cards: bool) -> Result<DeckBoard> {
+        let (_, _, v) = self.call(Method::POST, &format!("{DECK}boards/{board}/clone"), &[],
+            Some(json!({
+                "withCards": with_cards, "withAssignments": with_assignments, "withLabels": with_labels,
+                "withDueDate": with_due_date, "moveCardsToLeftStack": move_cards_to_left_stack,
+                "restoreArchivedCards": restore_archived_cards,
+            })), "Клонирование доски").await?;
+        let result = parse_board(&v);
+        if result.id == 0 { return Err(AppError::Other("Nextcloud не вернул новую доску".into())); }
+        Ok(result)
     }
 
     pub async fn deck_create_stack(&self, board: i64, title: &str) -> Result<()> {

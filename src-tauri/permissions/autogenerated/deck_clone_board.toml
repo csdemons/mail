@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-deck-clone-board"
+description = "Enables the deck_clone_board command without any pre-configured scope."
+commands.allow = ["deck_clone_board"]
+
+[[permission]]
+identifier = "deny-deck-clone-board"
+description = "Denies the deck_clone_board command without any pre-configured scope."
+commands.deny = ["deck_clone_board"]

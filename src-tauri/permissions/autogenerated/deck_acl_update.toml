@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-deck-acl-update"
+description = "Enables the deck_acl_update command without any pre-configured scope."
+commands.allow = ["deck_acl_update"]
+
+[[permission]]
+identifier = "deny-deck-acl-update"
+description = "Denies the deck_acl_update command without any pre-configured scope."
+commands.deny = ["deck_acl_update"]

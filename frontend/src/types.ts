@@ -1,3 +1,7 @@
+import type { DeckHit } from './deckTypes'
+
+export * from './deckTypes'
+
 export type MailFilter = 'Все' | 'Непрочитанные' | 'Важные' | 'С флажком' | 'С вложениями'
 
 export type FolderRole = 'inbox' | 'drafts' | 'sent' | 'archive' | 'junk' | 'trash' | 'other'
@@ -299,51 +303,6 @@ export interface NcStatus {
   uid: string
 }
 
-export interface DeckBoard {
-  id: number
-  title: string
-  color: string
-  archived: boolean
-  canEdit: boolean
-  canManage: boolean
-  owner: string
-}
-
-export interface DeckLabel {
-  id: number
-  title: string
-  color: string
-}
-
-export interface DeckCard {
-  id: number
-  stackId: number
-  title: string
-  description: string
-  /** Цвет карточки из Deck (`RRGGBB`); null — обычный фон. */
-  color: string | null
-  order: number
-  duedate: string | null
-  startdate: string | null
-  done: boolean
-  archived: boolean
-  labels: DeckLabel[]
-  assigned: DeckUser[]
-  dependentCards: number[] | null
-  owner: string
-  commentsUnread: number
-  attachmentCount: number
-  createdAt: number
-  lastModified: number
-}
-
-export interface DeckStack {
-  id: number
-  title: string
-  order: number
-  cards: DeckCard[]
-}
-
 export interface TalkRoom {
   token: string
   name: string
@@ -557,36 +516,6 @@ export interface AppInfo {
   os: string
 }
 
-export interface DeckUser {
-  uid: string
-  name: string
-}
-
-export interface DeckBoardDetails {
-  labels: DeckLabel[]
-  users: DeckUser[]
-}
-
-export interface DeckComment {
-  id: number
-  author: string
-  authorId: string
-  own: boolean
-  message: string
-  created: string
-}
-
-export interface DeckAttachment {
-  id: number
-  name: string
-  size: number
-  mimetype: string
-  fileId: number | null
-  kind: string
-}
-
-export interface DeckActivity { id: number; author: string; authorId: string; subject: string; date: string }
-
 export interface NcFile {
   path: string
   name: string
@@ -747,15 +676,6 @@ export interface LinkPreview {
   description: string
   image: string | null
   site: string
-}
-
-/** Найденная карточка Deck — с доской и колонкой. */
-export interface DeckHit {
-  boardId: number
-  board: string
-  stackId: number
-  stack: string
-  card: DeckCard
 }
 
 /** Найденное в чате: сообщение (`messageId`) или беседа по названию (`messageId` = null). */

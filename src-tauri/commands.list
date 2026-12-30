@@ -23,6 +23,10 @@ send_message            msg
 mailboxes_get
 send_identities         msg
 deck_create_board
+deck_update_board
+deck_delete_board
+deck_restore_board
+deck_clone_board
 talk_pin
 talk_unpin
 talk_reminder
@@ -59,6 +63,7 @@ nc_disconnect
 nc_open
 deck_boards
 deck_stacks
+deck_archived_stacks
 deck_create_card
 deck_update_card
 deck_move_card
@@ -70,10 +75,18 @@ deck_reorder_stack
 deck_board_details
 deck_assign
 deck_label
+deck_create_label
+deck_update_label
+deck_delete_label
+deck_acl_add
+deck_acl_update
+deck_acl_delete
 deck_depend
 deck_comments
 deck_comment_add
 deck_comment_delete
+deck_comment_update
+deck_comments_read
 deck_attachments
 talk_rooms
 talk_local
@@ -188,6 +201,7 @@ views_get
 views_save
 deck_attachment_add
 deck_attachment_delete
+deck_attachment_restore
 deck_archive
 deck_activity
 rules_get

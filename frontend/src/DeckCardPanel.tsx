@@ -71,12 +71,19 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
   const [editingItem, setEditingItem] = useState<{ line: number; text: string } | null>(null)
   const [comments, setComments] = useState<DeckComment[] | null>(null)
   const [comment, setComment] = useState('')
+  const [commentsHasMore, setCommentsHasMore] = useState(false)
+  const [commentsBusy, setCommentsBusy] = useState(false)
+  const [editingComment, setEditingComment] = useState<{ id: number; text: string } | null>(null)
   const [attachments, setAttachments] = useState<DeckAttachment[] | null>(null)
   const [tab, setTab] = useState<'tasks' | 'comments' | 'files'>('tasks')
   const [activity, setActivity] = useState<DeckActivity[] | null>(null)
   const [uploading, setUploading] = useState(false)
   const [editDesc, setEditDesc] = useState(false)
   const [picker, setPicker] = useState<'users' | 'labels' | null>(null)
+  const [newLabel, setNewLabel] = useState('')
+  const [newLabelColor, setNewLabelColor] = useState('0082c9')
+  const [labelEdit, setLabelEdit] = useState<{ id: number; title: string; color: string } | null>(null)
+  const [labelBusy, setLabelBusy] = useState(false)
   const ro = !board.canEdit
   // Описание без блока связей (его не показываем и не даём случайно стереть) и сами связи.
   const { body, links: own } = useMemo(() => splitLinks(description), [description])
@@ -89,10 +96,24 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
 
   useEffect(() => {
     api.deckBoardDetails(board.id).then(setDetails).catch(() => undefined)
-    api.deckComments(card.id).then(setComments).catch((e) => { setComments([]); setError(errorText(e)) })
     api.deckAttachments(board.id, card.stackId, card.id).then(setAttachments).catch(() => setAttachments([]))
     api.deckActivity(card.id).then(setActivity).catch(() => setActivity([]))
   }, [board.id, card.id, card.stackId])
+
+  useEffect(() => {
+    let live = true
+    api.deckComments(card.id).then((list) => {
+      if (!live) return
+      setComments(list)
+      setCommentsHasMore(list.length >= 100)
+      if (card.commentsUnread > 0) {
+        void api.deckCommentsRead(card.id).then(() => { if (live) return onRefresh() }).catch(() => undefined)
+      }
+    }).catch((e) => { if (live) { setComments([]); setError(errorText(e)) } })
+    return () => { live = false }
+    // Отметка прочитанного не должна перезапускать загрузку комментариев.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card.id])
 
   // Esc закрывает карточку целиком (возврат к доске), а не всю программу.
   useEffect(() => {
@@ -121,7 +142,17 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
     if (!window.confirm(`Убрать вложение «${a.name}» из карточки?`)) return
     try {
       await api.deckAttachmentDelete(board.id, card.stackId, card.id, a.id, a.kind)
-      setAttachments((list) => list?.filter((x) => x.id !== a.id) ?? list)
+      setAttachments(await api.deckAttachments(board.id, card.stackId, card.id))
+      await onRefresh()
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+
+  async function restoreFile(a: DeckAttachment) {
+    try {
+      await api.deckAttachmentRestore(board.id, card.stackId, card.id, a.id, a.kind)
+      setAttachments(await api.deckAttachments(board.id, card.stackId, card.id))
       await onRefresh()
     } catch (e) {
       setError(errorText(e))
@@ -373,14 +404,93 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
     }
   }
 
+  async function reloadBoardLabels() {
+    const d = await api.deckBoardDetails(board.id)
+    setDetails(d)
+    setLabels((list) => list.map((l) => d.labels.find((x) => x.id === l.id)).filter((l): l is DeckLabel => Boolean(l)))
+    await onRefresh()
+  }
+
+  async function createLabel() {
+    const title = newLabel.trim()
+    if (!title) return
+    setLabelBusy(true)
+    try {
+      await api.deckCreateLabel(board.id, title, newLabelColor)
+      setNewLabel('')
+      await reloadBoardLabels()
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setLabelBusy(false)
+    }
+  }
+
+  async function saveLabelEdit() {
+    if (!labelEdit || !labelEdit.title.trim()) return
+    setLabelBusy(true)
+    try {
+      await api.deckUpdateLabel(board.id, labelEdit.id, labelEdit.title.trim(), labelEdit.color)
+      setLabelEdit(null)
+      await reloadBoardLabels()
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setLabelBusy(false)
+    }
+  }
+
+  async function removeLabel(l: DeckLabel) {
+    if (!window.confirm(`Удалить метку «${l.title}»? Она будет снята со всех карточек.`)) return
+    setLabelBusy(true)
+    try {
+      await api.deckDeleteLabel(board.id, l.id)
+      await reloadBoardLabels()
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setLabelBusy(false)
+    }
+  }
+
   async function sendComment() {
     if (!comment.trim()) return
     try {
       await api.deckCommentAdd(card.id, comment)
       setComment('')
-      setComments(await api.deckComments(card.id))
+      const list = await api.deckComments(card.id)
+      setComments(list)
+      setCommentsHasMore(list.length >= 100)
     } catch (e) {
       setError(errorText(e))
+    }
+  }
+
+  async function loadMoreComments() {
+    if (!comments || commentsBusy) return
+    setCommentsBusy(true)
+    try {
+      const next = await api.deckComments(card.id, 100, comments.length)
+      if (next.length === 0) setCommentsHasMore(false)
+      else setComments((list) => [...(list ?? []), ...next])
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setCommentsBusy(false)
+    }
+  }
+
+  async function saveCommentEdit() {
+    if (!editingComment || !editingComment.text.trim()) return
+    setCommentsBusy(true)
+    try {
+      await api.deckCommentUpdate(card.id, editingComment.id, editingComment.text.trim())
+      setComments((list) => list?.map((c) => c.id === editingComment.id ? { ...c, message: editingComment.text.trim() } : c) ?? list)
+      setEditingComment(null)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setCommentsBusy(false)
     }
   }
 
@@ -442,11 +552,20 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
           <Avatar id={c.authorId} name={c.author} />
           <div>
             <div className="deck-comment-head"><b>{c.author}</b><span>{c.created ? new Date(c.created).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</span>
+              {c.own && <button aria-label="Изменить комментарий" title="Изменить" onClick={() => setEditingComment({ id: c.id, text: c.message })}><Pencil size={12} /></button>}
               {c.own && <button aria-label="Удалить комментарий" title="Удалить" onClick={() => void deleteComment(c)}><Trash2 size={12} /></button>}</div>
-            <div className="deck-comment-text"><TalkText text={c.message} /></div>
+            {editingComment?.id === c.id ? (
+              <form className="deck-comment-edit" onSubmit={(e) => { e.preventDefault(); void saveCommentEdit() }}>
+                <input autoFocus aria-label="Текст комментария" value={editingComment.text} maxLength={1000}
+                  onChange={(e) => setEditingComment({ ...editingComment, text: e.target.value })} />
+                <button className="primary-button small" disabled={commentsBusy || !editingComment.text.trim()}>Сохранить</button>
+                <button type="button" className="secondary-button small" onClick={() => setEditingComment(null)}>Отмена</button>
+              </form>
+            ) : <div className="deck-comment-text"><TalkText text={c.message} /></div>}
           </div>
         </div>
       ))}
+      {commentsHasMore && <button type="button" className="text-button deck-comments-more" disabled={commentsBusy} onClick={() => void loadMoreComments()}>{commentsBusy ? 'Загрузка…' : 'Показать ещё комментарии'}</button>}
       <form className="deck-add-item" onSubmit={(e) => { e.preventDefault(); void sendComment() }}>
         <MessageSquare size={15} />
         <input value={comment} onChange={(e) => setComment(e.target.value)} aria-label="Новый комментарий" placeholder="Комментарий — Enter, чтобы отправить" />
@@ -458,7 +577,12 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
     <div className="deck-files">
       {attachments === null && <SkeletonRows variant="file" count={2} label="Загрузка файлов…" />}
       {attachments?.length === 0 && <div className="muted">Вложений нет.</div>}
-      {attachments?.map((a) => (
+      {attachments?.map((a) => a.deletedAt > 0 ? (
+        <div key={a.id} className="talk-file-row deck-file-row deck-file-deleted">
+          <span className="talk-file"><FileText size={15} /><span>{a.name}</span><small>удалено</small></span>
+          {!ro && <button className="text-button" aria-label={`Восстановить вложение ${a.name}`} title="Восстановить вложение" onClick={() => void restoreFile(a)}><ArchiveRestore size={14} /> Восстановить</button>}
+        </div>
+      ) : (
         <div key={a.id} className="talk-file-row deck-file-row">
           <button className="talk-file" title="Открыть в Nextcloud"
             onClick={() => void api.ncOpen(a.fileId ? `f/${a.fileId}` : `apps/deck/board/${board.id}/card/${card.id}`)}>
@@ -527,11 +651,33 @@ export default function CardPanel({ board, card, stacks, full, onFull, onClose, 
           {!ro && <button className="deck-chip add" onClick={() => setPicker(picker === 'labels' ? null : 'labels')}><Plus size={12} /> {labels.length ? '' : 'Метка'}</button>}
         </div>
         {picker === 'labels' && details && (
-          <div className="deck-picker">
-            {details.labels.map((l) => (
-              <label key={l.id}><input type="checkbox" checked={labels.some((x) => x.id === l.id)} onChange={() => void toggleLabel(l)} /> <span className="deck-label-chip" style={{ background: `#${l.color}` }}>{l.title}</span></label>
+          <div className="deck-picker deck-labels-picker">
+            {details.labels.map((l) => labelEdit?.id === l.id ? (
+              <form key={l.id} className="deck-label-edit" onSubmit={(e) => { e.preventDefault(); void saveLabelEdit() }}>
+                <input autoFocus aria-label={`Название метки ${l.title}`} value={labelEdit.title} maxLength={100}
+                  onChange={(e) => setLabelEdit({ ...labelEdit, title: e.target.value })} />
+                <input type="color" aria-label={`Цвет метки ${l.title}`} value={`#${normalizeDeckColor(labelEdit.color) ?? '0082c9'}`}
+                  onChange={(e) => setLabelEdit({ ...labelEdit, color: normalizeDeckColor(e.target.value) ?? '0082c9' })} />
+                <button className="primary-button small" disabled={labelBusy || !labelEdit.title.trim()}>Сохранить</button>
+                <button type="button" className="secondary-button small" onClick={() => setLabelEdit(null)}>Отмена</button>
+              </form>
+            ) : (
+              <div key={l.id} className="deck-label-manage">
+                <label><input type="checkbox" checked={labels.some((x) => x.id === l.id)} onChange={() => void toggleLabel(l)} /> <span className="deck-label-chip" style={{ background: `#${l.color}` }}>{l.title}</span></label>
+                <button type="button" className="icon-button soft" aria-label={`Изменить метку ${l.title}`} title="Изменить метку"
+                  onClick={() => setLabelEdit({ id: l.id, title: l.title, color: normalizeDeckColor(l.color) ?? '0082c9' })}><Pencil size={12} /></button>
+                <button type="button" className="icon-button soft" aria-label={`Удалить метку ${l.title}`} title="Удалить метку"
+                  disabled={labelBusy} onClick={() => void removeLabel(l)}><Trash2 size={12} /></button>
+              </div>
             ))}
             {details.labels.length === 0 && <span className="muted">На доске нет меток</span>}
+            <form className="deck-label-new" onSubmit={(e) => { e.preventDefault(); void createLabel() }}>
+              <input aria-label="Название новой метки" placeholder="Новая метка" value={newLabel} maxLength={100}
+                onChange={(e) => setNewLabel(e.target.value)} />
+              <input type="color" aria-label="Цвет новой метки" value={`#${newLabelColor}`}
+                onChange={(e) => setNewLabelColor(normalizeDeckColor(e.target.value) ?? '0082c9')} />
+              <button className="text-button" disabled={labelBusy || !newLabel.trim()}><Plus size={13} /> Создать</button>
+            </form>
           </div>
         )}
       </div>
